@@ -3260,6 +3260,8 @@ if (DEBUG) {
     bot: _bot,
     tp(x, z) { P.pos.set(x, 0, z); P.vel.set(0, 0, 0); placePlayer(); snapCamera(); return [x, z]; },
     time(p) { applyTime(p); return p; },
+    // 같은 판(run)에서 다른 층으로 바로 (층을 다시 짓지 않고 들어간다: 다시 찾아가기 시험)
+    enter(kind) { enterFloor(kind); return G.floorKind; },
     yaw(a) { CAM.yaw = a; P.yaw = a; updateCamera(0, true); },
     look(yaw, pitch) { CAM.yaw = yaw; if (pitch != null) CAM.pitch = pitch; CAM.lastLook = G.rtime + 1e6; updateCamera(0, true); renderNow(); },
     ride(dest) { _bot.forceDest = dest; return dest; },

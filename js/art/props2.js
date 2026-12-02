@@ -2487,7 +2487,8 @@ D.streetBin = (g) => {
 // ---------------------------------------------------------------- 사내 광고판 (벽걸이 라이트박스, 부서지는 단계 있음)
 // o.ad: ads.js 의 광고 이름 · o.w: 포스터 폭 (높이 = 폭 / 광고 비율: 지어낸 광고 3:2, 협찬 광고는 그림 비율). 포스터 텍스처와 깨짐 텍스처는 광고판끼리 공유하고,
 // 불빛(깜빡임)만 광고판마다 재질 하나씩 — 점광원 없이 emissive 로만 빛난다.
-// set(0..3): 금 · 기울어짐 · 모서리 벗겨짐 · 불빛 깜빡임 → 꺼짐, set('broken'): 판이 떨어져 나가고 브래킷과 전선만 남음
+// set(0..3): 금 · 기울어짐 · 모서리 벗겨짐 · 불빛 깜빡임 → 꺼짐, set('broken'): 판이 떨어져 나가고 브래킷과 전선만 남음,
+// set('fresh'): 새 판으로 다시 (협찬 광고 재게시)
 // (조각 날리기는 toys.js 가 parts 로 한다). 등 쪽(z = 0)이 벽.
 D.adBoard = (g, o) => {
   const W = o.w || 1.5, H = +(W / adAspect(o.ad)).toFixed(3), b = 0.045, d = 0.07, gap = 0.02;
@@ -2569,6 +2570,8 @@ D.adBoard = (g, o) => {
         posterM.emissiveIntensity = 0; lipM.emissiveIntensity = 0;
         return;
       }
+      // 새 광고판으로 다시 걸기 (협찬 광고 재게시: toys.js) — 판 · 불빛 되돌리고 0단계
+      if (sv === 'fresh') { pivot.visible = true; wire.visible = false; pivot.scale.setScalar(1); sv = 0; }
       st = Math.max(0, Math.min(3, sv | 0));
       crack.visible = st > 0;
       if (st > 0) crack.material = crackMat(st);

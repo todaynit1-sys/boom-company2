@@ -13,7 +13,7 @@
 //   windows     ctx.window() panes break when hit or when something is thrown through; anything past an out-zone
 //               falls away → distant crash + money ('out')
 import * as THREE from 'three';
-import { posterPieces } from './art/ads.js';
+import { posterPieces, ADS } from './art/ads.js';
 
 const PI = Math.PI;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -530,6 +530,37 @@ export function createToys(api) {
     fx.papers(c, 6, 2.4);
     sfx('crash', { vol: 0.7, pitch: 1.1 });
     ui.toast('광고판 박살!', 1200);
+    // 협찬 광고는 몇 초 뒤 새 판으로 다시 걸린다 (지어낸 광고는 부서진 채)
+    const ad = adOf(rec);
+    if (ad && ad.sponsor && ad.respawn) rec.respawnAt = G.rtime + rnd(ad.respawn[0], ad.respawn[1]);
+  }
+  const adOf = (rec) => ADS[rec.sp && rec.sp.opts && rec.sp.opts.ad] || null;
+  // ---- 협찬 광고 재게시: 때가 되면 (다른 층에 가 있었으면 돌아왔을 때 바로) 깨끗한 새 판 · 새 체력 10~20 으로.
+  // 부술 때마다 청구서 · 돈 · 횟수는 그대로 한 번씩 더 쌓인다 (paid 를 0 으로)
+  const POP = 0.45;
+  function updateAds(S, dt) {
+    if (!S._adRe) S._adRe = S.phys.records.filter((r) => r.type === 'adBoard' && (adOf(r) || {}).respawn);
+    for (const r of S._adRe) {
+      if (r.destroyed && r.respawnAt && G.rtime >= r.respawnAt && !r.removed) adRespawn(r);
+      if (r.popT != null) {
+        r.popT += dt;
+        const k = Math.min(1, r.popT / POP), e = 1 + 2.2 * Math.pow(k - 1, 3) + 1.2 * Math.pow(k - 1, 2); // (살짝 튀어나왔다 자리 잡기)
+        r.prop.parts.pivot.scale.setScalar(Math.max(0.01, e));
+        if (k >= 1) { r.prop.parts.pivot.scale.setScalar(1); r.popT = null; }
+      }
+    }
+  }
+  function adRespawn(rec) {
+    rec.respawnAt = 0; rec.destroyed = false; rec.stage = 0; rec.paid = 0;
+    rec.hpMax = rec.hp = 10 + Math.floor(Math.random() * 11);
+    rec.respawns = (rec.respawns || 0) + 1;
+    setState(rec, 'fresh');
+    rec.prop.parts.pivot.scale.setScalar(0.01); rec.popT = 0;
+    const c = adPoint(rec, 0, 0);
+    fx.sparks(c, 18, 2.6, null, 0.9);
+    sfx('ding', { vol: 0.45, pitch: 1.25 });
+    ui.toast('광고 재게시!', 1100);
+    api.emit('adRespawn', rec);
   }
   const PART_GEO = { mirror: new THREE.BoxGeometry(0.16, 0.1, 0.09), wheel: new THREE.TorusGeometry(0.26, 0.11, 8, 16) };
   const TIRE_MAT = new THREE.MeshStandardMaterial({ color: '#232428', roughness: 0.85 });
@@ -696,6 +727,7 @@ export function createToys(api) {
   function update(dt, attackDown) {
     const S = G.S; if (!S) return { thrust: 0 };
     prep(S);
+    updateAds(S, dt);
     updateRain(S, dt);
     updateWindows(S, dt);
     if (P.y <= 0.02 && T.flew && !(P.held && WEAPON[P.held.type] === 'spray' && attackDown)) T.flew = false;

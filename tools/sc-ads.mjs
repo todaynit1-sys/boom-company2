@@ -158,6 +158,7 @@ export default async ({ ev, shot, log, step, send, sleep, outDir }) => {
     b = (await boards()).find((x) => x.id === kal.id);
     if (b.stage > stageShot) { stageShot = b.stage; await step(4); await shot(`hit-${b.stage}-stage`); log('stage', b.stage, 'after', punches, 'punches, hp', b.hp); }
   }
+  const tBreak = await ev('__ppg.G.rtime');
   await step(3); await shot('hit-4-break');
   await step(40, 20); await shot('hit-5-break-after');
   const st = await ev('__ppg.state()');
@@ -187,6 +188,39 @@ export default async ({ ev, shot, log, step, send, sleep, outDir }) => {
   log('kick', JSON.stringify({ kicks, hpMax: ask.hpMax }));
   expect(b.destroyed && kicks === Math.ceil(ask.hpMax / 2), `kicks to break = ${kicks} (hpMax ${ask.hpMax} → ${Math.ceil(ask.hpMax / 2)})`);
   await step(30, 30); await shot('kick-break-after');
+  // ---------------------------------------------------------------- 5. 협찬 광고 재게시 (8~10초 뒤 새 판 · 새 체력), 지어낸 광고는 그대로
+  const recOf = (fl, id) => ev(`(() => { const r = __ppg.G.floors[${JSON.stringify(fl)}].phys.records[${id}], p = r.prop.parts; return { destroyed: r.destroyed, hp: r.hp, hpMax: r.hpMax, stage: r.stage, paid: r.paid, respawns: r.respawns || 0, panel: p.pivot.visible, scale: +p.pivot.scale.x.toFixed(2) }; })()`);
+  const lines = () => ev(`(() => { const i = [...__ppg.G.items.values()].find(i => i.name === '광고판'); return i ? i.count : 0; })()`);
+  let rs = await recOf('office', kal.id), waited = 0;
+  while (rs.destroyed && waited < 900) { await step(30, 30); waited += 30; rs = await recOf('office', kal.id); }
+  const tBack = (await ev('__ppg.G.rtime')) - tBreak;
+  await step(40, 20);
+  rs = await recOf('office', kal.id);
+  log('respawn', JSON.stringify({ after: +tBack.toFixed(2), rs }));
+  expect(!rs.destroyed && tBack >= 7.9 && tBack <= 10.6, `sponsor board back after ${tBack.toFixed(1)} s (8~10)`);
+  expect(rs.hp === rs.hpMax && rs.hpMax >= 10 && rs.hpMax <= 20 && rs.stage === 0 && rs.paid === 0 && rs.panel && rs.scale === 1 && rs.respawns === 1, 'clean board, fresh hp 10~20 ' + JSON.stringify(rs));
+  const askNow = await recOf('office', ask.id);
+  expect(askNow.destroyed && !askNow.panel, 'made-up ad stays broken');
+  await face(kal, 1.4, 0.06); await step(2);
+  expect(await hudQR(), 'QR card back in front of the re-posted board');
+  await shot('respawn-1');
+  // 다시 부수면 청구서 · 돈이 한 번 더
+  const n0 = await lines(), m0 = (await ev('__ppg.state()')).money;
+  await ev(`(() => { const r = __ppg.G.S.phys.records[${kal.id}]; for (let i = 0; i < 40 && !r.destroyed; i++) __ppg.hit(${kal.id}, 1, 0.3); return r.destroyed; })()`);
+  await step(10);
+  const n1 = await lines(), m1 = (await ev('__ppg.state()')).money;
+  log('second break', JSON.stringify({ lines: [n0, n1], money: m1 - m0 }));
+  expect(n1 === n0 + 1 && m1 - m0 >= 60000, `second break counts on the bill (${n0}→${n1}, +${m1 - m0})`);
+  // 다른 층에 가 있는 동안 때가 지나면, 돌아왔을 때 바로 새 판
+  await ev('__ppg.enter("exec")');
+  await step(660, 30);
+  const away = await recOf('office', kal.id);
+  await ev('__ppg.enter("office")');
+  await step(40, 20);
+  const back = await recOf('office', kal.id);
+  log('revisit', JSON.stringify({ away, back }));
+  expect(back.destroyed === false && back.respawns === 2 && back.hp === back.hpMax && back.panel, 'after a floor revisit the sponsor board is back (2nd re-post)');
+  expect((await recOf('office', ask.id)).destroyed, 'made-up ad still broken after revisit');
   const s2 = await ev('__ppg.state()');
   expect(s2.errors === 0, 'no errors after breaking');
   log(fails.length ? 'FAILS: ' + fails.length + '\n' + fails.join('\n') : 'ALL OK');
