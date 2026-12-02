@@ -46,6 +46,16 @@ export default async ({ ev, log, sleep, send, shot }) => {
   if (!dn.length) throw new Error('느린데 안 내려감');
   const fail = +dn[0].split('>')[0];
   if (back.some((c) => +c.split('>')[1] <= fail)) throw new Error('실패한 단계로 다시 올라감 (흔들림)');
+  // 놀고 있을 때(calm=false)는 올리지 않고 미뤄 두었다가, 다음 층 카드 밑(settle)에서 올린다
+  await fresh(3);
+  const playUp = await ev(`(() => { const g = __ppg.gfx, out = []; for (let i = 0; i < 1800; i++) { const l = g.level; g.adapt(0.0167, true, false); if (g.level !== l) out.push(l + '>' + g.level); } return { out, want: g.adaptState().wantUp, after: (g.settle(), g.level) }; })()`);
+  log('놀 때 올리기는 미룸 → settle 에서', JSON.stringify(playUp));
+  if (playUp.out.length || playUp.want !== 2 || playUp.after !== 2) throw new Error('놀고 있을 때 올리기를 미루지 않음');
+  // 내린 뒤 COOL(4초) 동안은 또 내리지 않는다 (아주 느릴 때 빼고)
+  await fresh(1);
+  const coolDn = await feed(25, 6);
+  log('조금 느릴 때 내리기 간격', JSON.stringify(coolDn));
+  if (coolDn.length > 1) throw new Error('쿨다운 없이 연달아 내림');
   await fresh(0);
   const cap = await feed(33.4, 20);
   const cs = await st();

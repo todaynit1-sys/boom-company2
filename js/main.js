@@ -380,6 +380,8 @@ function enterFloor(kind, { at = null, yaw = null, elevator = null, door = null 
   if (dp) doorArrived(S, dp);
   toys.prep(S);
   floorHook(S, 'onEnter');
+  // (페이드 카드 밑) 미뤄 둔 화질 올리기 + 이 층의 셰이더를 지금 단계 근처 조합까지 미리 만들기: 놀다가 단계가 바뀌어도 안 멈춘다
+  gfx.settle();
   return S;
 }
 // floor modules' escape hatch (see js/floors/README.md → hooks)
@@ -2730,7 +2732,8 @@ function frame(now) {
   G.fpsAcc = (G.fpsAcc || 0) + dt; G.fpsN = (G.fpsN || 0) + 1;
   if (G.fpsAcc > 1) { G.fps = Math.round(G.fpsN / G.fpsAcc); G.fpsAcc = 0; G.fpsN = 0; }
   // (첫 화면에서도 잰다: 느린 기기는 메뉴를 고르는 동안 이미 알맞은 단계로 내려가 있다)
-  gfx.adapt((now - G.lastNow) / 1000 || 0, !G.manual && !document.hidden && !G.paused && G.lastNow > 0);
+  // 놀고 있을 때는 내리기만: 올리기는 다음 층 페이드 카드 밑에서 (enterFloor → gfx.settle)
+  gfx.adapt((now - G.lastNow) / 1000 || 0, !G.manual && !document.hidden && !G.paused && G.lastNow > 0, G.mode === 'title');
   G.lastNow = now;
 }
 

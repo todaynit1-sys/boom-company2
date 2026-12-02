@@ -73,6 +73,10 @@ export function createGfx(canvas, { touch = false, debug = false, mode = 'auto',
   renderer.info.autoReset = false;
   renderer.shadowMap.autoUpdate = false;
   let shadowN = 0, lastW = 0, lastH = 0;
+  // 캔버스 크기(해상도 배율 포함)는 그리기 바로 앞에서만 바꾼다: 캔버스 크기를 바꾸면 그려 둔 그림이 지워져서,
+  // 그린 뒤에 바꾸면 그 프레임이 통째로 검게 나간다 (자동 화질이 단계를 바꿀 때마다 깜박이던 원인)
+  let sizeDirty = true, postDirty = true;
+  const _sz = new THREE.Vector2();
 
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#cfd8e2');
@@ -121,6 +125,7 @@ export function createGfx(canvas, { touch = false, debug = false, mode = 'auto',
   // ---- quality
   const dpr = Math.min(window.devicePixelRatio || 1, touch ? 1.5 : 2);
   // shEvery: 그림자 지도 갱신 간격 배수 · env: 반사 환경광 · lowUI: HUD 의 배경 흐림(backdrop-filter) 끔
+  const COOL = 4;
   const LEVELS = [
     { pr: dpr, shadow: 2048, post: !touch, shadows: true, shEvery: 1, env: true },
     { pr: Math.min(dpr, 1.5), shadow: 1024, post: false, shadows: true, shEvery: 1, env: true },
@@ -138,43 +143,51 @@ export function createGfx(canvas, { touch = false, debug = false, mode = 'auto',
       level = Math.max(0, Math.min(LEVELS.length - 1, level | 0));
       G.level = level;
       const L = LEVELS[level];
-      renderer.setPixelRatio(L.pr);
       if (sun.shadow.mapSize.x !== L.shadow) {
         sun.shadow.mapSize.set(L.shadow, L.shadow);
         if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
       }
       sun.castShadow = L.shadows;
-      if (!L.shadows) renderer.shadowMap.needsUpdate = false;
+      // 그림자를 (다시) 켜거나 지도를 새로 만들면 바로 이번 그리기에서 채운다 (빈 지도 = 온 방이 그림자로 한 프레임 어두워짐)
+      renderer.shadowMap.needsUpdate = L.shadows;
       applyEnv();
-      if (L.post) makeComposer();
+      if (L.post) { makeComposer(); postDirty = true; }
       document.documentElement.classList.toggle('lowgfx', !!L.lowUI);
-      A.grace = 1.5; A.win.length = 0; A.winT = 0;
-      G.resize();
+      A.grace = 1.5; A.win.length = 0; A.winT = 0; A.cool = COOL;
+      sizeDirty = true; // (해상도는 다음 그리기 바로 앞에서: G.render)
     },
     // 화질 고르기: 'auto' (기기 짐작 + 실제 속도로 오르내림) · 'fast' (가장 낮은 단계) · 'pretty' (가장 예쁜 단계)
     setMode(m) {
       m = m === 'fast' || m === 'pretty' ? m : 'auto';
       G.mode = m;
-      A.failed.clear(); A.good = 0; A.probe = 0; A.bottom = LEVELS.length - 1; A.downFrom = -1; A.noGain = 0;
+      A.failed.clear(); A.good = 0; A.probe = 0; A.bottom = LEVELS.length - 1; A.downFrom = -1; A.noGain = 0; A.wantUp = -1;
       if (m === 'fast') G.setQuality(LOWEST);
       else if (m === 'pretty') G.setQuality(topLv);
       else G.setQuality(saved != null ? Math.max(topLv, saved) : guess);
+      G.warm();
       return G.level;
     },
-    // 매 프레임 (main): dt = 실제 프레임 간격(초), live = 재도 되는 때 (탭이 보이고 · 멈춤 아님)
-    adapt(dt, live) { adaptStep(dt, live); },
+    // 매 프레임 (main): dt = 실제 프레임 간격(초), live = 재도 되는 때 (탭이 보이고 · 멈춤 아님),
+    // calm = 단계를 올려도 되는 때 (첫 화면 · 페이드 카드 밑). 놀고 있을 때 올리기는 미뤄 두었다가 settle() 에서
+    adapt(dt, live, calm = true) { adaptStep(dt, live, calm); },
     adaptReset(grace = 1.5) { A.grace = Math.max(A.grace, grace); A.win.length = 0; A.winT = 0; },
+    // 새 층을 다 놓은 직후 (페이드 카드 밑): 미뤄 둔 화질 올리기를 하고, 쓸 셰이더를 미리 만든다
+    settle() {
+      if (G.adaptOn && A.wantUp >= 0 && A.wantUp < G.level && !A.failed.has(A.wantUp)) { const l = A.wantUp; A.probe = l < A.bottom ? 1 : 0; setAuto(l); }
+      A.wantUp = -1;
+      return G.warm();
+    },
     get adaptOn() { return G.mode === 'auto' && !fixed; },
-    adaptState() { return { level: G.level, mode: G.mode, failed: [...A.failed], bottom: A.bottom, good: A.good, probe: A.probe, lastMed: +(A.lastMed * 1000).toFixed(1), guess, saved, dev, antialias }; },
+    adaptState() { return { level: G.level, mode: G.mode, failed: [...A.failed], bottom: A.bottom, good: A.good, probe: A.probe, wantUp: A.wantUp, cool: +A.cool.toFixed(2), lastMed: +(A.lastMed * 1000).toFixed(1), guess, saved, dev, antialias }; },
+    // 캔버스 · 후처리 버퍼 크기 맞추기. 그리기 바로 앞(G.render)에서만 부른다 — 위 sizeDirty 설명
     resize() {
-      const w = innerWidth, h = innerHeight;
-      lastW = w; lastH = h;
-      renderer.setSize(w, h, false);
+      const w = innerWidth, h = innerHeight, pr = LEVELS[G.level].pr;
+      lastW = w; lastH = h; sizeDirty = false;
+      renderer.getSize(_sz);
+      // (같은 크기로 다시 넣어도 캔버스는 지워진다: 정말 바뀔 때만)
+      if (_sz.x !== w || _sz.y !== h || renderer.getPixelRatio() !== pr) renderer.setDrawingBufferSize(w, h, pr);
       camera.aspect = w / h; camera.updateProjectionMatrix();
-      if (composer) {
-        composer.setPixelRatio(renderer.getPixelRatio());
-        composer.setSize(w, h);
-      }
+      postDirty = true;
     },
     // fit the shadow camera of the sun to the room bounds
     fit(bounds, ceilY = 3) {
@@ -193,6 +206,7 @@ export function createGfx(canvas, { touch = false, debug = false, mode = 'auto',
     },
     // name: a PRESETS key, or an object { preset?: key, ...overrides } (floor modules' custom light)
     applyPreset(name) {
+      G.presetArg = name;
       let P;
       if (name && typeof name === 'object') { P = Object.assign({}, PRESETS[name.preset] || PRESETS.day, name); name = name.preset || 'custom'; }
       else P = PRESETS[name] || PRESETS.day;
@@ -211,10 +225,13 @@ export function createGfx(canvas, { touch = false, debug = false, mode = 'auto',
     },
     render(shadowEvery = 1) {
       // some browsers (iOS rotation, emulators) report the new size after the resize event, or skip it
-      if (innerWidth !== lastW || innerHeight !== lastH) G.resize();
+      if (sizeDirty || innerWidth !== lastW || innerHeight !== lastH) G.resize();
       renderer.info.reset();
       if (sun.castShadow && ++shadowN >= shadowEvery * LEVELS[G.level].shEvery) { shadowN = 0; renderer.shadowMap.needsUpdate = true; }
-      if (G.usingPost) composer.render();
+      if (G.usingPost) {
+        if (postDirty) sizePost();
+        composer.render();
+      }
       else renderer.render(scene, camera);
     },
     // highlight: OutlinePass when post is on, otherwise an emissive pulse on cloned materials
@@ -278,10 +295,13 @@ export function createGfx(canvas, { touch = false, debug = false, mode = 'auto',
   //   · 올라가기는 6창(≈6초+) 연속 넉넉할 때 한 단계씩만
   //   · 내렸는데 하나도 안 빨라지면 (절전 모드 30fps 고정 같은 경우) 되돌리고 더 안 내린다 (bottom)
   //   · 단계를 바꾼 직후 · 층을 새로 지은 직후 1.5초는 안 잰다 (셰이더 컴파일 끊김)
-  const A = { win: [], winT: 0, grace: 2, good: 0, failed: new Set(), bottom: LEVELS.length - 1, probe: 0, lastMed: 0, downFrom: -1, downMed: 0, noGain: 0, capFrom: 0 };
+  //   · 놀고 있을 때(calm 아님)는 내리기만 한다. 올리기는 미뤄 두었다가 다음 층 페이드 카드 밑(settle)에서
+  //   · 내린 뒤 COOL 초 동안은 또 내리지 않는다 (아주 느리거나, 올라가 본 단계가 버거울 때는 바로)
+  const A = { win: [], winT: 0, grace: 2, good: 0, failed: new Set(), bottom: LEVELS.length - 1, probe: 0, lastMed: 0, downFrom: -1, downMed: 0, noGain: 0, capFrom: 0, cool: 0, wantUp: -1 };
   const SLOW = 0.0205, VERY_SLOW = 0.045, FINE = 0.0175;
-  function adaptStep(dt, live) {
+  function adaptStep(dt, live, calm) {
     if (!G.adaptOn || !live || !(dt > 0)) return;
+    if (A.cool > 0) A.cool -= dt;
     if (A.grace > 0) { A.grace -= dt; return; }
     A.win.push(Math.min(dt, 0.5)); A.winT += dt;
     if (A.winT < 1.0 || A.win.length < 6) return;
@@ -295,13 +315,15 @@ export function createGfx(canvas, { touch = false, debug = false, mode = 'auto',
       const from = A.downFrom; A.downFrom = -1;
       if (slow && med > A.downMed * 0.92 && A.downMed < VERY_SLOW) {
         if (++A.noGain === 1) A.capFrom = from;
-        else { const c = A.capFrom; A.noGain = 0; A.failed.delete(c); A.bottom = c; setAuto(c); return; }
+        else { const c = A.capFrom; A.noGain = 0; A.failed.delete(c); A.bottom = c; if (calm) setAuto(c); else A.wantUp = c; return; }
       } else A.noGain = 0;
     }
     if (slow) {
       A.good = 0;
-      if (A.probe) { A.probe = 0; } // 올라가 본 단계가 버거웠다
+      if (A.wantUp !== A.bottom) A.wantUp = -1; // (미뤄 둔 올리기는 없던 일로 · 되돌리기는 그대로)
+      const failedProbe = !!A.probe; A.probe = 0; // 올라가 본 단계가 버거웠다
       if (G.level >= A.bottom) return;
+      if (A.cool > 0 && !failedProbe && med <= VERY_SLOW) return;
       const to = Math.min(A.bottom, G.level + (med > VERY_SLOW ? 2 : 1));
       A.failed.add(G.level); A.downFrom = G.level; A.downMed = med;
       setAuto(to);
@@ -309,7 +331,10 @@ export function createGfx(canvas, { touch = false, debug = false, mode = 'auto',
     }
     A.probe = 0;
     if (med <= FINE && mean <= FINE * 1.15) {
-      if (++A.good >= 6 && G.level > topLv && !A.failed.has(G.level - 1)) { A.good = 0; A.probe = 1; setAuto(G.level - 1); }
+      if (++A.good >= 6 && G.level > topLv && !A.failed.has(G.level - 1)) {
+        A.good = 0;
+        if (calm) { A.probe = 1; setAuto(G.level - 1); } else A.wantUp = G.level - 1;
+      }
     } else A.good = 0;
   }
   function setAuto(l) {
@@ -318,8 +343,109 @@ export function createGfx(canvas, { touch = false, debug = false, mode = 'auto',
     try { localStorage.setItem(AUTO_KEY, JSON.stringify({ level: G.level, gpu: dev.gpu })); } catch (e) { /* 무시 */ }
   }
 
+  // ---- 셰이더 미리 만들기: 단계마다 반사 환경광 · 그림자 · 후처리(그리는 곳) 조합이 달라 재질마다 셰이더가 따로 필요하다.
+  // 단계를 바꾸는 순간 처음 만들면 0.5~2초 멈춘다 → 새 층을 지은 직후(페이드 카드 밑) 지금 단계 근처 조합을 미리 만들어 둔다.
+  // (three 는 재질마다 만든 셰이더를 버리지 않고 두므로, 그 뒤로 단계를 오가도 다시 만들지 않는다)
+  // 만들기(compile)는 화면 밖 물건까지 전부, 한 번 그려 보기는 드라이버가 처음 그릴 때 하는 마무리(소프트웨어 렌더러의 JIT,
+  // D3D 의 입력 배치별 셰이더)까지 끝내 둔다. 그려 본 그림은 마지막에 지금 단계로 다시 그려 덮는다 (카드 밑이라 안 보인다)
+  const sig = (L) => (L.post ? 'p' : '-') + (L.env && envTex ? 'e' : '-') + (L.shadows ? 's' : '-');
+  const parallel = renderer.extensions.has('KHR_parallel_shader_compile');
+  function sizePost() {
+    postDirty = false;
+    const pr = renderer.getPixelRatio();
+    if (composer._pixelRatio !== pr) composer.setPixelRatio(pr); // (EffectComposer: 크기가 같으면 버퍼를 다시 만들지 않는다)
+    composer.setSize(lastW, lastH);
+  }
+  // renderer.compile 은 재질 하나를 처음 만난 물건 하나로만 만든다. 같은 재질을 여러 개 찍기(InstancedMesh) · 색 붙은 것 ·
+  // 그림자 받는 것 · 뼈대 있는 것이 같이 쓰면 셰이더가 따로 필요한데 빠진다 (예: 종이 소품 ↔ 날리는 종이 효과)
+  // → 재질마다 갈래(variant)별로 대표 물건을 골라, 갈래 순번마다 한 번씩 compile 한다 (보통 1~3번)
+  function compileAll(async) {
+    const byMat = new Map();
+    scene.traverse((o) => {
+      if (!(o.isMesh || o.isPoints || o.isLine || o.isSprite) || !o.material) return;
+      const g = o.geometry, at = g && g.attributes;
+      const v = (o.isInstancedMesh ? 'i' : '') + (o.instanceColor ? 'c' : '') + (o.isBatchedMesh ? 'b' : '') + (o.isSkinnedMesh ? 'k' : '') + (o.receiveShadow ? 'r' : '')
+        + (at && at.color ? 'v' + at.color.itemSize : '') + (at && at.tangent ? 't' : '') + (at && at.uv1 ? 'u' : '') + (g && g.morphAttributes && Object.keys(g.morphAttributes).length ? 'm' : '');
+      for (const m of Array.isArray(o.material) ? o.material : [o.material]) {
+        let vs = byMat.get(m);
+        if (!vs) byMat.set(m, (vs = new Map()));
+        if (!vs.has(v)) vs.set(v, o);
+      }
+    });
+    let passes = 0;
+    for (const vs of byMat.values()) passes = Math.max(passes, vs.size);
+    G.warmInfo = { mats: byMat.size, passes }; // (시험 · 디버그용)
+    for (let i = 0; i < passes; i++) {
+      const reps = new Set();
+      for (const vs of byMat.values()) { const o = [...vs.values()][i]; if (o) reps.add(o); }
+      // (compile 이 부르는 traverse 만 흉내 내는 가짜 장면: 대표 물건만 · 불빛은 진짜 장면에서)
+      const pick = { traverse(cb) { for (const o of reps) cb(o); }, traverseVisible() {} };
+      if (async) renderer.compileAsync(pick, camera, scene).catch(() => { /* 무시 */ });
+      else renderer.compile(pick, camera, scene);
+    }
+    return passes;
+  }
+  // (lo, hi: 시험용으로 범위를 직접 줄 때)
+  G.warm = function warm(lo, hi, draw = true) {
+    if (lo == null) lo = G.adaptOn ? Math.max(topLv, G.level - 1) : G.level;
+    if (hi == null) hi = G.adaptOn ? Math.min(A.bottom, G.level + 2) : G.level;
+    if (sizeDirty || innerWidth !== lastW || innerHeight !== lastH) G.resize();
+    const keepEnv = scene.environment, keepCast = sun.castShadow, keepRT = renderer.getRenderTarget(), cur = sig(LEVELS[G.level]);
+    const done = new Set();
+    let n = 0, drew = false;
+    try {
+      for (let l = lo; l <= hi; l++) {
+        const L = LEVELS[l], k = sig(L);
+        if (done.has(k)) continue;
+        done.add(k);
+        scene.environment = L.env && envTex ? envTex : null;
+        sun.castShadow = L.shadows;
+        if (L.post) { makeComposer(); renderer.setRenderTarget(composer.readBuffer); } else renderer.setRenderTarget(null);
+        // compileAsync: 셰이더 병렬 컴파일을 지원하는 GPU 에서는 기다리지 않고 뒤에서 만든다
+        compileAll(parallel);
+        renderer.setRenderTarget(null);
+        if (draw && (k !== cur || L.post)) {
+          if (L.shadows) renderer.shadowMap.needsUpdate = true;
+          if (L.post) {
+            if (postDirty) sizePost();
+            // 윤곽선은 고른 물건이 있을 때만 제 셰이더(깊이 · 가리개 · 번짐 7~8개 + 층 물건 갈래마다 깊이 셰이더)를 쓴다
+            // → 아무 물건이나 하나 골라 같이 만든다 (층마다: 새 층의 찍기 · 뼈대 물건 갈래)
+            const keepSel = outline.selectedObjects;
+            let one = null;
+            scene.traverseVisible((o) => { if (!one && o.isMesh && !o.isInstancedMesh) one = o; });
+            if (one && !keepSel.length) outline.selectedObjects = [one];
+            composer.render();
+            outline.selectedObjects = keepSel;
+          } else renderer.render(scene, camera);
+          drew = true;
+        }
+        n++;
+      }
+    } catch (e) { G.warmErr = String(e && e.message || e); /* 미리 못 만들면 쓸 때 만든다 */ }
+    scene.environment = keepEnv; sun.castShadow = keepCast; renderer.setRenderTarget(keepRT);
+    if (drew) { renderer.shadowMap.needsUpdate = sun.castShadow; G.render(); }
+    return n;
+  };
+
+  // ---- WebGL 컨텍스트를 잃었다 되찾으면 (드라이버 재시작 · GPU 메모리 부족): three 가 버퍼 · 텍스처는 다시 올리지만
+  // GPU 에서 그려 만든 반사 환경광 · 그림자 지도 · 후처리 버퍼는 비어 있다 → 다시 만든다
+  canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); G.lost = (G.lost || 0) + 1; }, false);
+  canvas.addEventListener('webglcontextrestored', () => {
+    try {
+      if (envTex) {
+        const pmrem = new THREE.PMREMGenerator(renderer);
+        const t = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+        pmrem.dispose(); envTex.dispose(); envTex = t;
+      }
+    } catch (e) { envTex = null; }
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+    if (composer) { composer.dispose(); composer = null; outline = null; bloom = null; }
+    G.setQuality(G.level);
+    G.applyPreset(G.presetArg || 'day');
+  }, false);
+
   G.setQuality(G.level);
   G.applyPreset('day');
-  addEventListener('resize', () => G.resize());
+  addEventListener('resize', () => { sizeDirty = true; });
   return G;
 }
