@@ -15,12 +15,13 @@ const FONT = '"Noto Sans KR", ' + KFONT;
 // ---------------------------------------------------------------- 협찬 광고 (진짜 광고 칸)
 // img: 그림 파일 (index.html 기준 경로) · size: 그림 픽셀 크기 (판 비율 = 그림 비율, 그림이 오기 전에 판을 만들기 때문)
 // qr: QR 로 넣을 링크 · qrRect: [x, y, w, h] 그림 픽셀 — 이 칸을 흰색으로 덮고 4칸 여백 둔 QR 을 가운데에 (가짜 QR 덮기)
-// qrLabel: 광고판 앞에 서면 뜨는 QR 카드 글자 (adqr.js)
+// qrLabel: 광고판 앞에 서면 뜨는 QR 카드 글자 (adqr.js) · link: 카드를 누르면(또는 Y 키) 새 탭으로 여는 주소 (없으면 qr)
 // brand · lines · cta · bg · accent: 그림을 못 불러올 때 캔버스로 그리는 대체 포스터 (QR 은 그대로 들어간다)
 export const SPONSORS = {
   ailab: {
     sponsor: true, img: 'assets/ads/ai-lab.webp', size: [1672, 941],
     qr: 'https://www.youtube.com/@AI%EC%8B%9C%ED%97%98%EC%97%B0%EA%B5%AC%EC%86%8C', qrRect: [552, 606, 330, 330], qrLabel: 'AI시험연구소 유튜브',
+    link: 'https://www.youtube.com/@AI%EC%8B%9C%ED%97%98%EC%97%B0%EA%B5%AC%EC%86%8C', linkText: '유튜브 열기',
     brand: 'AI시험연구소', lines: ['AI의 원리부터', '내 일에 쓰는 법까지'], cta: '▶ 유튜브에서 보기',
     bg: ['#ffffff', '#eef4ef'], accent: '#14523f',
   },

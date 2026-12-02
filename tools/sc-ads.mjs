@@ -115,6 +115,30 @@ export default async ({ ev, shot, log, step, send, sleep, outDir }) => {
   const qPlay = await decodeScreen('ads-ailab-play');
   log('QR from normal play view (1.4 m, character visible):', qPlay);
   expect(qPlay === QR_URL, 'normal play view screenshot decodes to the channel URL (QR card)');
+  // ---- QR 카드 = 진짜 링크: 누르면(클릭) · Y 키로 새 탭 (시험에서는 탭을 실제로 열지 않는다)
+  const card = await ev(`(() => { const e = document.getElementById('adqr'); const cs = getComputedStyle(e); return { tag: e.tagName, href: e.href, target: e.target, rel: e.rel, pe: cs.pointerEvents, hint: e.querySelector('.aq-go').textContent }; })()`);
+  log('QR card link:', JSON.stringify(card));
+  expect(card.tag === 'A' && card.href === QR_URL && card.target === '_blank' && /noopener/.test(card.rel) && card.pe === 'auto' && /유튜브 열기/.test(card.hint), 'QR card is a tappable new-tab link to the channel with a hint');
+  await ev(`(() => { window.__opened = []; window.open = (u, t, f) => { __opened.push([u, t, f]); return null; };
+    window.__cardClicks = 0; addEventListener('click', (e) => { if (e.target.closest && e.target.closest('#adqr')) { e.preventDefault(); __cardClicks++; } }, true); return true; })()`);
+  await ev('__ppg.realtime()');
+  await I.tap('KeyY');
+  await sleep(150);
+  const yk = await ev('({ opened: __opened, n: __ppg.G.adOpened || 0, paused: __ppg.G.paused })');
+  log('Y key:', JSON.stringify(yk));
+  expect(yk.opened.length === 1 && yk.opened[0][0] === QR_URL && yk.opened[0][1] === '_blank' && /noopener/.test(yk.opened[0][2]) && yk.n === 1 && yk.paused, 'Y opens the link in a new tab (noopener) and pauses the game');
+  await ev('__ppg.pause(false)');
+  await step(2);
+  const atk0 = (await ev('__ppg.feel()')).hs.length;
+  await ev('__ppg.realtime()');
+  await I.clickSel('#adqr');
+  await sleep(150);
+  const ck = await ev('({ clicks: __cardClicks, n: __ppg.G.adOpened || 0, paused: __ppg.G.paused })');
+  const atk1 = (await ev('__ppg.feel()')).hs.length;
+  log('card click:', JSON.stringify(ck));
+  expect(ck.clicks === 1 && ck.n === 2 && ck.paused && atk1 === atk0, 'clicking the card opens the link (no punch thrown)');
+  await ev('__ppg.pause(false)');
+  await step(2);
   // 지어낸 광고 앞 · 멀리서는 카드 없음
   await face(ask, 1.4, 0.06); await step(2);
   expect(!(await hudQR()), 'no QR card in front of a made-up ad');

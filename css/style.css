@@ -185,6 +185,12 @@ button:focus-visible { outline: 3px solid var(--yel); outline-offset: 2px; }
 #adqr .aq-t { font-weight: 800; font-size: .85rem; white-space: nowrap; }
 #adqr .aq-t b { display: inline-block; margin-right: .3rem; padding: 0 .3rem; border-radius: .3rem; background: #2a2d2b; color: #fff; font-size: .7rem; font-weight: 700; vertical-align: .08rem; }
 #adqr .aq-s { font-size: .72rem; color: #5b605d; white-space: nowrap; }
+/* 카드 = 진짜 링크 (누르면 새 탭) */
+#ui #adqr { pointer-events: auto; cursor: pointer; text-decoration: none; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+#adqr .aq-go { margin-top: .1rem; padding: .22rem .6rem; border-radius: 999px; background: #c4302b; color: #fff; font-size: .74rem; font-weight: 800; white-space: nowrap; }
+#adqr:hover .aq-go, #adqr:focus-visible .aq-go { background: #a3221e; }
+#adqr:active { transform: scale(.97); }
+#adqr:focus-visible { outline: 3px solid #ffd23f; outline-offset: 2px; }
 @keyframes adqrIn { from { opacity: 0; transform: translateY(-.4rem); } }
 @media (prefers-reduced-motion: reduce) { #adqr { animation: none; } }
 

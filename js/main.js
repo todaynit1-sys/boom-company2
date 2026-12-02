@@ -13,7 +13,7 @@ import { NPC } from './npc.js';
 import { instanceFloor } from './inst.js';
 import { createToys, WEAPON, RIDE } from './toys.js';
 import { createFight } from './fight.js';
-import { adQRFrame } from './adqr.js';
+import { adQRFrame, adQROpen, adQRHooks } from './adqr.js';
 import * as DIFF from './diff.js'; // 난이도 (쉬움 · 보통 · 어려움): koRule, moneyMul, angryMul … (값은 diff.js)
 
 const PI = Math.PI;
@@ -137,6 +137,8 @@ addEventListener('keydown', (e) => {
     if (c === 'ArrowUp' || c === 'ArrowDown') { if (!e.repeat) moveEvSel(c === 'ArrowUp' ? -1 : 1); e.preventDefault(); return; }
     if ((c === 'Enter' || c === 'NumpadEnter') && G.evSel) { onElevator(G.evSel); e.preventDefault(); return; }
   }
+  // 협찬 광고판 앞(QR 카드가 떠 있을 때) Y: 광고 링크를 새 탭으로 (키 누름 안이라 팝업 차단 안 걸림)
+  if (c === 'KeyY' && !e.repeat && adQROpen()) { e.preventDefault(); return; }
   if (GAME_KEYS.has(c)) {
     if (c === 'Space' || c.startsWith('Arrow')) e.preventDefault();
     if (e.repeat) return;
@@ -191,6 +193,8 @@ document.addEventListener('pointerlockchange', () => {
   IN.releasing = false;
 });
 function releaseLock() { if (document.pointerLockElement) { IN.releasing = true; try { document.exitPointerLock(); } catch (e) { /* ignore */ } } }
+// 광고 링크를 새 탭으로 열기 직전: 마우스 잠금을 풀고 (돌아왔을 때 커서가 갇혀 있지 않게) 눌린 키를 비우고 잠깐 멈춘다
+adQRHooks({ beforeOpen() { releaseLock(); clearInput(); if (playing() && !G.paused && !G.manual) togglePause(true); if (DEBUG) G.adOpened = (G.adOpened || 0) + 1; } });
 function onAction(name, down) {
   if (name === 'guard' && !down) { IN.guardTouch = false; return; } // (a release always counts, paused or not)
   if (name === 'kick' && !down) { IN.kick = false; return; }
