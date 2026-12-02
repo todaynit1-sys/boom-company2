@@ -198,6 +198,9 @@ export default {
     ctx.prop('extinguisher', -10.8, 6.6, PI / 2);
     ctx.prop('extinguisher', 10.8, -6.8, -PI / 2);
     for (const [x, z] of [[-10.3, 8.3], [10.3, -8.3], [-10.3, -8.3], [10.3, 5.8]]) ctx.prop('plantBig', x, z);
+    // 사내 광고판: 옆벽 기둥 사이 (나무 징두리 위)
+    ctx.adBoard(-hw, 4.15, PI / 2, { ad: 'ramen', y: 1.2 });
+    ctx.adBoard(hw, -1.9, -PI / 2, { ad: 'cafe', w: 1.6, y: 1.2 });
 
     // ---------------- people
     // MC on the stage by the mic stand

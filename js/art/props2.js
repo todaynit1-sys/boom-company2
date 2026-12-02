@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTex, finishTex, rng, KFONT } from './tex.js';
+import { adTex, crackTex } from './ads.js';
 
 const PI = Math.PI;
 // ---------------------------------------------------------------- caches & helpers (local copies; props.js does not export them)
@@ -2482,6 +2483,107 @@ D.streetBin = (g) => {
   noShadow(add(g, planeG(0.84, 0.18), texMat('streetBin', 256, 56, (x, w, h) => { x.fillStyle = '#5d6b78'; x.fillRect(0, 0, w, h); x.fillStyle = '#d8352a'; x.fillRect(4, 6, w / 2 - 8, h - 12); x.fillStyle = '#3f9a4a'; x.fillRect(w / 2 + 4, 6, w / 2 - 8, h - 12); x.fillStyle = '#fff'; fitText(x, '일반쓰레기', w / 4, h / 2 + 1, w / 2 - 16, 22, '900'); fitText(x, '재활용', w * 0.75, h / 2 + 1, w / 2 - 16, 22, '900'); }), 0, 0.45, 0.232));
   return { name: '거리 쓰레기통', mass: 14, price: 200000, material: 'metal' };
 };
+
+// ---------------------------------------------------------------- 사내 광고판 (벽걸이 라이트박스, 부서지는 단계 있음)
+// o.ad: ads.js 의 광고 이름 · o.w: 포스터 폭 (높이 = 폭 × 2/3). 포스터 텍스처와 깨짐 텍스처는 광고판끼리 공유하고,
+// 불빛(깜빡임)만 광고판마다 재질 하나씩 — 점광원 없이 emissive 로만 빛난다.
+// set(0..3): 금 · 기울어짐 · 모서리 벗겨짐 · 불빛 깜빡임 → 꺼짐, set('broken'): 판이 떨어져 나가고 브래킷과 전선만 남음
+// (조각 날리기는 toys.js 가 parts 로 한다). 등 쪽(z = 0)이 벽.
+D.adBoard = (g, o) => {
+  const W = o.w || 1.5, H = +(W * 2 / 3).toFixed(3), b = 0.045, d = 0.07, gap = 0.02;
+  const FW = W + 2 * b, FH = H + 2 * b, y0 = 0.02, zc = gap + d / 2;
+  const alu = M('#2b2e34', 0.32, 0.65), steel = M('#55595f', 0.45, 0.6);
+  // 벽 브래킷 (판이 떨어져도 남는다)
+  for (const sx of [-1, 1]) for (const yy of [y0 + 0.08, y0 + FH - 0.12]) B(g, 0.07, 0.05, gap + 0.012, steel, sx * (FW / 2 - 0.16), yy, (gap + 0.012) / 2);
+  // 판 (왼쪽 위 모서리가 축: 오른쪽 아래로 처지고 아랫단이 벽에서 들린다)
+  const pivot = dyn(grp(g, -FW / 2, y0 + FH, zc));
+  const body = grp(pivot, FW / 2, -FH / 2, 0);
+  const frameGeo = G('adFrame' + W, () => {
+    const parts = [
+      new THREE.BoxGeometry(FW, b, d).translate(0, FH / 2 - b / 2, 0), new THREE.BoxGeometry(FW, b, d).translate(0, -FH / 2 + b / 2, 0),
+      new THREE.BoxGeometry(b, FH - 2 * b, d).translate(-FW / 2 + b / 2, 0, 0), new THREE.BoxGeometry(b, FH - 2 * b, d).translate(FW / 2 - b / 2, 0, 0),
+      new THREE.BoxGeometry(FW - 0.02, FH - 0.02, 0.012).translate(0, 0, -d / 2 + 0.006),
+    ].map((x) => x.toNonIndexed());
+    const m = mergeGeometries(parts); parts.forEach((x) => x.dispose()); return m;
+  });
+  const frame = noShadow(add(body, frameGeo, alu, 0, 0, 0));
+  // 안쪽 테두리 빛 (LED) — 광고판마다 재질 (깜빡임)
+  const lipM = new THREE.MeshStandardMaterial({ color: '#fffaf0', emissive: '#fff1d6', emissiveIntensity: 1.25, roughness: 0.5 });
+  const lt = 0.012;
+  const lipGeo = G('adLip' + W, () => {
+    const z = d / 2 - 0.004;
+    const parts = [
+      new THREE.PlaneGeometry(W, lt).translate(0, H / 2 - lt / 2, z), new THREE.PlaneGeometry(W, lt).translate(0, -H / 2 + lt / 2, z),
+      new THREE.PlaneGeometry(lt, H).translate(-W / 2 + lt / 2, 0, z), new THREE.PlaneGeometry(lt, H).translate(W / 2 - lt / 2, 0, z),
+    ].map((x) => x.toNonIndexed());
+    const m = mergeGeometries(parts); parts.forEach((x) => x.dispose()); return m;
+  });
+  noShadow(add(body, lipGeo, lipM, 0, 0, 0.0015));
+  // 포스터 (아크릴 아래 종이, 안에서 불이 비친다)
+  const tex = adTex(o.ad);
+  const posterM = new THREE.MeshStandardMaterial({ map: tex, emissive: '#ffffff', emissiveMap: tex, emissiveIntensity: 0.3, roughness: 0.42, metalness: 0.0, side: THREE.DoubleSide });
+  const poster = noShadow(add(body, planeG(W - 2 * lt, H - 2 * lt), posterM, 0, 0, d / 2 - 0.006));
+  // 금 (단계별 공유 재질)
+  const crack = noShadow(add(body, planeG(W - 2 * lt, H - 2 * lt), crackMat(1), 0, 0, d / 2 - 0.003));
+  crack.visible = false; crack.renderOrder = 3;
+  if (o.mirror) crack.scale.x = -1;
+  // 벗겨진 오른쪽 위 모서리: 안쪽 빛판이 드러나고(삼각형) 포스터 귀퉁이가 앞으로 말려 나온다
+  const corner = grp(body, W / 2 - lt, H / 2 - lt, d / 2 - 0.001);
+  corner.visible = false;
+  const s = 0.26, q = s / Math.SQRT2;
+  const tri = (key, pts) => G(key, () => { const ge = new THREE.BufferGeometry(); ge.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3)); ge.setAttribute('uv', new THREE.Float32BufferAttribute([0, 0, 1, 0, 0.5, 1], 2)); ge.computeVertexNormals(); return ge; });
+  noShadow(add(corner, tri('adPeelHole', [-s, 0, 0, 0, -s, 0, 0, 0, 0]), lipM, 0, 0, 0.0015));
+  const flapAxis = grp(corner, -s / 2, -s / 2, 0.003, 0, 0, -PI / 4);
+  const flap = grp(flapAxis);
+  noShadow(add(flap, tri('adPeelFlap', [-q, 0, 0, q, 0, 0, 0, q, 0]), M('#efe7d6', 0.9, 0, { side: THREE.DoubleSide }, 'adPaperBack')));
+  // 떨어진 뒤 늘어진 전선 (위쪽 가운데 브래킷 사이)
+  const wire = dyn(grp(g, 0.12, y0 + FH - 0.06, gap + 0.01, 0.25, 0, 0.18));
+  C(wire, 0.008, 0.008, 0.42, M('#1b1c20', 0.6), 0, -0.42, 0, 6);
+  B(wire, 0.05, 0.035, 0.03, M('#d8d2c4', 0.5), 0, -0.45, 0);
+  wire.visible = false;
+
+  // 불빛: 'on' 켜짐 · 'flicker' 가끔 꺼짐 · 'dying' 거의 꺼짐(가끔 번쩍) · 'off'
+  let light = 'on';
+  const seed = Math.random() * 100;
+  const hash = (n) => { const v = Math.sin(n * 127.1 + seed * 311.7) * 43758.5453; return v - Math.floor(v); };
+  poster.onBeforeRender = () => {
+    let k = 1;
+    if (light !== 'on') {
+      const t = performance.now() / 1000;
+      if (light === 'off') k = 0;
+      else if (light === 'flicker') { const h = hash(Math.floor(t * 11)); k = h < 0.16 ? 0.08 : h < 0.24 ? 0.5 : 1; }
+      else { const h = hash(Math.floor(t * 9)); k = h < 0.1 ? 0.9 : h < 0.16 ? 0.35 : 0.02; }
+    }
+    posterM.emissiveIntensity = 0.3 * k;
+    lipM.emissiveIntensity = 1.25 * k;
+    lipM.color.setScalar(0.35 + 0.65 * k);
+  };
+  const TILT = [0, -0.014, -0.045, -0.1], LEAN = [0, 0, -0.035, -0.09];
+  let st = 0;
+  return {
+    name: '광고판', mass: 0, price: 1000000, material: 'glass', mount: 'wall',
+    parts: { pivot, body, frame, poster, posterM, lipM, W, H, d },
+    set(sv) {
+      if (sv === 'broken') {
+        pivot.visible = false; wire.visible = true; light = 'off';
+        posterM.emissiveIntensity = 0; lipM.emissiveIntensity = 0;
+        return;
+      }
+      st = Math.max(0, Math.min(3, sv | 0));
+      crack.visible = st > 0;
+      if (st > 0) crack.material = crackMat(st);
+      corner.visible = st >= 2;
+      corner.scale.setScalar(st >= 3 ? 1.45 : 1);
+      flap.rotation.x = st >= 3 ? 2.55 : 2.05;
+      pivot.rotation.z = TILT[st]; pivot.rotation.x = LEAN[st];
+      light = st >= 3 ? 'dying' : st >= 2 ? 'flicker' : 'on';
+    },
+  };
+};
+const CRACK_M = [];
+function crackMat(st) {
+  return CRACK_M[st] || (CRACK_M[st] = new THREE.MeshBasicMaterial({ map: crackTex(st), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+}
 
 export const PROP2_TYPES = Object.keys(D);
 

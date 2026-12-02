@@ -111,6 +111,9 @@ export default {
     ctx.dynProp('binders', 5.1, 0.72, 8.72, PI, { n: 4, seed: 2 });
     ctx.decorProp('frame', 6.6, 1.45, 8.985, PI, {}, { cast: false });
     ctx.decorProp('frame', -10.5, 1.45, 8.985, PI, {}, { cast: false });
+    // 사내 광고판: 정수기 옆 남쪽 벽, 회의실과 부장님 자리 사이 동쪽 벽 (통로에서 보이는 자리)
+    ctx.adBoard(-6.85, 9, PI, { ad: 'ask', w: 1.3 });
+    ctx.adBoard(13, -1.4, -PI / 2, { ad: 'kaltoe' });
 
     // ---- boss corner (south east)
     const bossDesk = ctx.desk(10.3, 4.4, PI / 2, { occupied: true });

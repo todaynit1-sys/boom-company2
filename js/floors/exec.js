@@ -230,6 +230,9 @@ export default {
     ctx.decorProp('frame', -5.0, 1.55, hd - 0.015, PI, {}, { cast: false });
     ctx.decorProp('frame', 4.6, 1.55, hd - 0.015, PI, {}, { cast: false });
     ctx.prop('alarmBell', -3.3, hd, PI, { y: 1.25 });
+    // 사내 광고판: 엘리베이터에서 내리면 보이는 사장실 칸막이(홀 쪽), 동쪽 대기 코너 벽
+    ctx.adBoard(-5.3, CEO_Z + 0.205, 0, { ad: 'approval', w: 1.3 });
+    ctx.adBoard(hw, 5.4, -PI / 2, { ad: 'ask' });
     ctx.prop('extinguisher', 3.0, hd - 0.22, PI);
 
     // ---------------- anchors

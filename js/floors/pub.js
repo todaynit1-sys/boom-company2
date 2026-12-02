@@ -140,6 +140,9 @@ export default {
     ctx.prop('plantBig', 2.6, 8.4);
     ctx.prop('plant', 6.3, 8.5);
     ctx.prop('extinguisher', -12.8, 3.9, PI / 2);
+    // 사내 광고판: 엘리베이터에서 뻗은 통로 끝 동쪽 벽, 남쪽 벽 가운데 (징두리 위)
+    ctx.adBoard(hw, 0.3, -PI / 2, { ad: 'kaltoe', y: 1.15 });
+    ctx.adBoard(-0.6, hd, PI, { ad: 'approval', y: 1.15 });
 
     // ---------------- people (story pre-dinner: only the owner is here — see hooks.onEnter)
     const face = (dx, dz) => Math.atan2(-dx, -dz);

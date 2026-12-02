@@ -13,6 +13,7 @@
 //   windows     ctx.window() panes break when hit or when something is thrown through; anything past an out-zone
 //               falls away → distant crash + money ('out')
 import * as THREE from 'three';
+import { posterPieces } from './art/ads.js';
 
 const PI = Math.PI;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -451,6 +452,8 @@ export function createToys(api) {
       if (st > rec.stage && st < 4) carStage(rec, st);
     } else if (rec.type === 'ceoSafe' && !rec.destroyed) {
       setState(rec, clamp(1 - rec.hp / rec.hpMax, 0, 1) * 0.35);
+    } else if (rec.type === 'adBoard' && !rec.destroyed) {
+      adHit(rec);
     } else if (rec.type === 'watertank' && !rec.destroyed && rec.hp / rec.hpMax < 0.6 && rec.stage < 1) {
       rec.stage = 1; setState(rec, 'leak'); sfx('splash', { vol: 0.5 });
       fx.water(V(rec.body.position.x, 0.8, rec.body.position.z), 18, 1.6);
@@ -476,6 +479,58 @@ export function createToys(api) {
     }
     G.shake = Math.max(G.shake, 0.4 + st * 0.12);
   }
+  // ---- 광고판: 남은 체력 비율로 단계 (금 → 기울고 깜빡 → 귀퉁이 벗겨지고 거의 꺼짐), 마지막에 산산조각 + 판이 떨어짐
+  function adPoint(rec, u, v, out = V()) {
+    const pp = rec.prop.parts; pp.poster.updateWorldMatrix(true, false);
+    return pp.poster.localToWorld(out.set(u * pp.W, v * pp.H, 0.02));
+  }
+  function adHit(rec) {
+    const f = rec.hp / rec.hpMax;
+    const st = f < 0.3 ? 3 : f < 0.58 ? 2 : f < 0.85 ? 1 : 0;
+    const c = adPoint(rec, -0.1, 0.06);
+    if (st > rec.stage) {
+      rec.stage = st;
+      setState(rec, st);
+      if (st === 1) { sfx('breakGlass', { vol: 0.45, pitch: 1.25 }); fx.shards(c, 10, 2.2, fwd(), 0.035); }
+      if (st === 2) { sfx('breakGlass', { vol: 0.6, pitch: 1.05 }); sfx('hitMetal', { vol: 0.5, pitch: 1.5 }); fx.sparks(adPoint(rec, 0.5, 0.5), 16, 4.5, null, 1.2); fx.papers(c, 2, 1.4); }
+      if (st === 3) { sfx('breakGlass', { vol: 0.75, pitch: 0.95 }); sfx('hitMetal', { vol: 0.6, pitch: 1.7 }); fx.sparks(adPoint(rec, 0.5, 0.5), 24, 5.5, null, 1.4); fx.papers(c, 3, 1.6); G.shake = Math.max(G.shake, 0.35); }
+    } else if (rec.stage >= 2) {
+      // 금이 간 뒤에는 맞을 때마다 안쪽 전선에서 불똥
+      fx.sparks(adPoint(rec, rnd(-0.45, 0.45), rnd(-0.4, 0.45)), 7, 3.5, null, 0.9);
+    }
+  }
+  function adBreak(rec) {
+    const S = G.S, pp = rec.prop.parts;
+    if (rec.inst) rec.inst(rec);
+    pp.poster.updateWorldMatrix(true, false);
+    const q = new THREE.Quaternion(); pp.poster.getWorldQuaternion(q);
+    const n = V(0, 0, 1).applyQuaternion(q); n.y = 0; n.normalize(); // 방 쪽
+    const yaw = Math.atan2(n.x, n.z);
+    pp.posterM.emissiveIntensity = 0; pp.lipM.emissiveIntensity = 0;
+    // 포스터 조각 8장: 포스터 재질 그대로, 바닥에 닿으면 납작하게 눕는다
+    for (const pc of posterPieces(pp.W, pp.H)) {
+      const outer = new THREE.Group(), m = new THREE.Mesh(pc.geo, pp.posterM);
+      // (outer: yaw 먼저, 그다음 앞뒤로 기울기 — 벽에 붙은 모습으로 출발해서 바닥에서는 x · z 기울기가 0 = 누움)
+      m.rotation.x = -PI / 2; m.position.y = 0.004; m.castShadow = false; outer.add(m);
+      outer.rotation.order = 'YXZ'; outer.rotation.set(PI / 2, yaw, 0);
+      const p = adPoint(rec, pc.cx / pp.W, pc.cy / pp.H);
+      fx.toss(outer, p, V(n.x * rnd(1.4, 3.2) + rnd(-1.2, 1.2), rnd(1.0, 3.2), n.z * rnd(1.4, 3.2) + rnd(-1.2, 1.2)), 9, S.F.group);
+    }
+    // 테두리 틀이 통째로 떨어진다 (같은 기하 · 재질을 쓰는 복제): 아랫단은 벽 쪽, 윗단이 방 쪽으로 넘어가며 눕는다
+    const fr = new THREE.Group(), fm = new THREE.Mesh(pp.frame.geometry, pp.frame.material);
+    fm.rotation.x = -PI / 2; fm.position.y = pp.d / 2; fm.castShadow = true; fr.add(fm);
+    fr.rotation.order = 'YXZ'; fr.rotation.set(PI / 2 - 0.1, yaw, -0.12);
+    fx.toss(fr, adPoint(rec, 0, -0.1), V(n.x * 1.1, 0.5, n.z * 1.1), 0, S.F.group, V(-2.6, rnd(-0.3, 0.3), 0.2));
+    after(0.42, () => { sfx('breakMetal', { vol: 0.7, pitch: 0.9 }); fx.dustRing(V(fr.position.x, 0, fr.position.z), 0.9, 10); });
+    setState(rec, 'broken');
+    const c = adPoint(rec, 0, 0);
+    fx.shards(c, 30, 3.2, n, 0.05);
+    fx.sparks(adPoint(rec, 0.1, 0.48), 34, 6.5, null, 1.6);
+    fx.debris(c, [0xf3ead8, 0xe6dcc6, 0x2b2e34, 0xfff1d6], 18, 3.2, 0.05, n);
+    fx.papers(c, 6, 2.4);
+    sfx('crash', { vol: 0.7, pitch: 1.1 });
+    ui.toast('광고판 박살!', 1200);
+  }
   const PART_GEO = { mirror: new THREE.BoxGeometry(0.16, 0.1, 0.09), wheel: new THREE.TorusGeometry(0.26, 0.11, 8, 16) };
   const TIRE_MAT = new THREE.MeshStandardMaterial({ color: '#232428', roughness: 0.85 });
   function tossPart(rec, kind) {
@@ -500,6 +555,7 @@ export function createToys(api) {
       G.shake = 1.0;
       return true;
     }
+    if (t === 'adBoard') { adBreak(rec); return true; }
     if (t === 'drum') { drumBurst(rec, c); return false; }
     if (t === 'balloon' || rec.prop.floats) { sfx('pop', { vol: 0.9, pitch: rnd(0.9, 1.2) }); fx.debris(c, rec.colors, 10, 2, 0.03); return true; }
     if (t === 'aquarium' || t === 'sojuFridge') { setState(rec, 'broken'); sfx('splash', { vol: 0.9 }); fx.water(V(c.x, 1.0, c.z), 46, 2.6); return true; }

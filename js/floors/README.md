@@ -43,6 +43,7 @@ at `rotY = 0`.
 | `ctx.box(w, h, d, mat, x, y, z, { collide, cast, rotY })` | decor box (y = bottom) |
 | `ctx.elevator(fx, fz, rotY, label, index)` | elevator in a wall hole; (fx,fz) = frame centre on the wall plane, rotY faces the room |
 | **`ctx.prop(type, x, z, rotY, o)`** | any type from `art/props.js` **or** `art/props2.js` (props2 prices ×0.1 automatically). Placement is decided from the prop: `mass>0` → dynamic body · `mass 0` with price/`set()` → **fixed** breakable fixture (static body, walking rect) · `mass 0, price 0` → merged decor (+collider if taller than 0.25 m) · `mount:'wall'` → hung on the wall, (x,z) = point **on the wall surface**, default y 1.4, falls when hit if `mass>0` · `mount:'ceiling'` → hangs from the ceiling · `sprinkler` → decor + registered for the alarm. `o`: placement keys `y, tag, as ('dyn'|'fixed'|'hang'|'decor'), scale, noCast, hp, name, price, solid, flip`; **every other key goes to the art builder** (`text`, `color`, `boss`, `w`, …). Returns the spec (`spec.rec` = physics record after build). |
+| `ctx.adBoard(x, z, rotY, { ad, w, y })` | 사내 광고판 (wall lightbox, `adBoard` in props2): (x, z) on the wall surface, `ad` = `ask · kaltoe · cafe · approval · ramen` (`art/ads.js`, made-up brands only), `w` poster width (default 1.5 m, height ⅔), `y` bottom (default 1.05). hp is rolled 10–20 per board (punch 1, kick 2); stages + break live in `toys.js` |
 | `ctx.decorProp / ctx.dynProp / ctx.liveProp(type, x, y, z, rotY, artOpts, …)` | the old low-level placers (office/lobby use them) |
 | `ctx.desk(x, z, rotY, { occupied, items, chair })` | office desk + random desk-top clutter + chair; returns a seat |
 | `ctx.npc(preset, x, z, { rotY, anim, face, role, seat, look, lines, variantSeed })` | person. presets: boss, barista, workerM1/M2, workerF1/F2, chubby, glasses. `look`: colour overrides `{ suit, pants, shirt, tie, hair }`. `lines`: idle chatter when the player walks by (not in a rampage). anims: idle walk run sit type carry phone armsCrossed lookUp stretch talk offer scared … |
@@ -100,6 +101,8 @@ Floor hooks can count anything with `game.emit(kind, rec)` (bumps `kind`, `kind:
 * `alarmBell` (E hold or break it) → all `sprinkler`s rain, puddles, everyone flees.
 * staged: `car` (hp → `set(1..4)`), `ceoSafe` (door swings, gold bars + money), `aquarium` / `sojuFridge` / `watertank`
   (break states + water), `balloon` (pop), `drum` (burst pushes neighbours), `gate`, `barrierGate`,
+  `adBoard` (cracks → tilt + flicker → peeled corner + dying light → poster shatters, frame drops; 1–2 per indoor
+  floor except roof / parking),
   wall/ceiling mounted things with mass (cctv, banner, portrait, mirrorball) drop when hit.
 
 ## Scene (optional story situation)

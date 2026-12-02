@@ -127,6 +127,9 @@ export default {
     ctx.decorProp('vending', -2.3, 0, 8.55, PI, {}, { collide: true });
     ctx.decorProp('vending', -1.35, 0, 8.55, PI, {}, { collide: true });
     ctx.dynProp('trashcan', -0.6, 0, 8.7);
+    // 사내 광고판 (천장이 높아 크게): 카페 쪽 서벽, 남쪽 벽
+    ctx.adBoard(-13, 5.0, PI / 2, { ad: 'ask', w: 1.9, y: 1.15 });
+    ctx.adBoard(-7.0, 9, PI, { ad: 'cafe', w: 1.9, y: 1.15 });
     ctx.dynProp('plantBig', -12.35, 0, 8.3);
     ctx.dynProp('plantBig', -3.55, 0, -8.35);
     ctx.dynProp('plantBig', 4.9, 0, 8.3);

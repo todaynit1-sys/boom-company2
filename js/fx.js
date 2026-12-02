@@ -245,9 +245,10 @@ export function createFx(scene) {
       }
       return made;
     },
-    toss(group, pos, vel, spin = 6, parent = root) {
+    // w (optional Vector3): this exact spin in rad/s instead of a random one of size `spin`
+    toss(group, pos, vel, spin = 6, parent = root, w = null) {
       group.position.copy(pos); parent.add(group);
-      tossed.push({ g: group, v: vel.clone(), w: new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(spin), t: 0, rest: false });
+      tossed.push({ g: group, v: vel.clone(), w: w ? w.clone() : new THREE.Vector3(rnd(-1, 1), rnd(-1, 1), rnd(-1, 1)).multiplyScalar(spin), t: 0, rest: false });
     },
     // KO stars round owner.head while owner.starsOn (owner.starSize scales them); one ring per owner
     koStars(owner) {

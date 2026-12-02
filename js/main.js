@@ -1270,7 +1270,7 @@ const HIT_SFX = { wood: 'hitWood', glass: 'hitGlass', metal: 'hitMetal', plastic
 const BREAK_SFX = { wood: 'breakWood', glass: 'breakGlass', metal: 'breakMetal', plastic: 'breakPlastic', ceramic: 'breakCeramic', soft: 'hitSoft', paper: 'paper', plant: 'breakCeramic' };
 const TYPE_HIT = { balloon: 'hitSoft', tireStack: 'hitSoft', car: 'hitMetal', forklift: 'hitMetal' };
 const TYPE_BREAK = { balloon: null, ceoSafe: null, car: 'crash', aquarium: 'breakGlass', sojuFridge: 'breakGlass', watertank: 'breakPlastic', drum: 'breakMetal', alarmBell: 'breakMetal', forklift: 'breakMetal' };
-const BIG_MOMENT = new Set(['car', 'ceoSafe', 'watertank', 'aquarium']);
+const BIG_MOMENT = new Set(['car', 'ceoSafe', 'watertank', 'aquarium', 'adBoard']);
 const hitSfxName = (r) => TYPE_HIT[r.type] || HIT_SFX[r.material] || 'hitPlastic';
 
 function resetDamage() {
