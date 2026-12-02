@@ -13,6 +13,7 @@ import { NPC } from './npc.js';
 import { instanceFloor } from './inst.js';
 import { createToys, WEAPON, RIDE } from './toys.js';
 import { createFight } from './fight.js';
+import { adQRFrame } from './adqr.js';
 import * as DIFF from './diff.js'; // 난이도 (쉬움 · 보통 · 어려움): koRule, moneyMul, angryMul … (값은 diff.js)
 
 const PI = Math.PI;
@@ -2688,6 +2689,8 @@ function frameUI() {
     if (s) ui.prompt(wt ? { key: TOUCH ? '때리기' : '클릭', text: wt + (TOUCH ? '' : ' · E 던지기'), x: s.x + 90, y: s.y, hold: 0 } : { key: TOUCH ? '때리기' : '클릭', text: '던지기', x: s.x + 80, y: s.y, hold: 0 }); else ui.prompt(null);
     gfx.highlight(null, 0);
   } else { ui.prompt(null); gfx.highlight(null, 0); }
+  // 협찬 광고판 앞: 오른쪽 위 QR 카드
+  adQRFrame(S, P, camera, !!S && G.mode !== 'title' && G.scene !== 'bill' && !G.paused);
   // bubbles
   if (!S) return;
   fight.frame(); // name tags, "!" over a wind-up, the player's blink

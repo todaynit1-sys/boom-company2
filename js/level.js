@@ -323,7 +323,7 @@ function makeCtx(F, spec, low) {
     },
     // ---- props
     prop: (type, x, z, rotY = 0, o = {}) => placeProp(F, type, x, z, rotY, o),
-    // 사내 광고판: (x, z) = 벽면 위의 점, rotY = 방 쪽. ad = art/ads.js 광고 이름, w = 포스터 폭(기본 1.5 m),
+    // 사내 광고판: (x, z) = 벽면 위의 점, rotY = 방 쪽. ad = art/ads.js 광고 이름 (협찬 'ailab' 포함), w = 포스터 폭(기본 1.5 m, 높이 = 폭 / 광고 비율),
     // y = 판 아랫단 높이. 주먹 10~20대(광고판마다 무작위, 발차기는 2대 몫)에 부서진다.
     adBoard: (x, z, rotY, o = {}) => placeProp(F, 'adBoard', x, z, rotY, Object.assign({ y: 1.05, noCast: true, tag: null, hp: 10 + Math.floor(Math.random() * 11), mirror: Math.random() < 0.5 }, o)),
     decorProp: (type, x, y, z, rotY, opts, place) => decorProp(F, type, x, y, z, rotY, opts, place),

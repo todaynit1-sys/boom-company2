@@ -1,13 +1,30 @@
 // 회사 뿌개기 — 사내 광고판 포스터 (canvas 2D). 크림색 종이 + 사선으로 드는 빛, 굵은 검정 두 줄 제목,
-// 오른쪽에 종이를 오려 붙인 듯한 그림 하나. 브랜드는 전부 지어낸 이름이다 (실제 상표 · 로고 · 주소 없음).
+// 오른쪽에 종이를 오려 붙인 듯한 그림 하나. 이 광고들의 브랜드는 전부 지어낸 이름이다 (실제 상표 · 로고 · 주소 없음).
+// 진짜 광고(협찬)는 SPONSORS 칸: 그림 파일 + 링크만 넣으면 그림 위 qrRect 자리에 진짜 QR 을 그리고 "광고" 표시를 붙인다.
 //   adTex(id)        포스터 텍스처 (광고마다 하나, 광고판끼리 공유). 한글 웹폰트가 늦게 오면 다시 그린다.
+//   adAspect(id)     포스터 가로 : 세로 (지어낸 광고 3 : 2, 협찬 광고는 그림 비율) — 광고판 높이 = 폭 / 비율
 //   crackTex(stage)  깨짐 겹침 텍스처 1~3단계 (모든 광고판 공유, 같은 씨앗이라 금이 "번져" 보인다)
 //   AD_IDS           광고 목록 (배치는 floors/*.js 에서 ad 이름으로 고른다)
 import * as THREE from 'three';
 import { finishTex, rng, KFONT } from './tex.js';
+import { drawQR } from './qr.js';
 
 export const AD_W = 1200, AD_H = 800; // 3 : 2 (광고판 1.5 m × 1.0 m)
 const FONT = '"Noto Sans KR", ' + KFONT;
+
+// ---------------------------------------------------------------- 협찬 광고 (진짜 광고 칸)
+// img: 그림 파일 (index.html 기준 경로) · size: 그림 픽셀 크기 (판 비율 = 그림 비율, 그림이 오기 전에 판을 만들기 때문)
+// qr: QR 로 넣을 링크 · qrRect: [x, y, w, h] 그림 픽셀 — 이 칸을 흰색으로 덮고 4칸 여백 둔 QR 을 가운데에 (가짜 QR 덮기)
+// qrLabel: 광고판 앞에 서면 뜨는 QR 카드 글자 (adqr.js)
+// brand · lines · cta · bg · accent: 그림을 못 불러올 때 캔버스로 그리는 대체 포스터 (QR 은 그대로 들어간다)
+export const SPONSORS = {
+  ailab: {
+    sponsor: true, img: 'assets/ads/ai-lab.webp', size: [1672, 941],
+    qr: 'https://www.youtube.com/@AI%EC%8B%9C%ED%97%98%EC%97%B0%EA%B5%AC%EC%86%8C', qrRect: [552, 606, 330, 330], qrLabel: 'AI시험연구소 유튜브',
+    brand: 'AI시험연구소', lines: ['AI의 원리부터', '내 일에 쓰는 법까지'], cta: '▶ 유튜브에서 보기',
+    bg: ['#ffffff', '#eef4ef'], accent: '#14523f',
+  },
+};
 
 // ---------------------------------------------------------------- 광고 목록
 // brand: 작은 상표 글자 · lines: 큰 제목 두 줄 · sub: 가운데 줄 · cta: 왼쪽 아래 화살표 문구 · art: 오른쪽 종이 그림
@@ -33,7 +50,12 @@ export const ADS = {
     bg: ['#f8f0da', '#ead9b4'], accent: '#d4382c', art: drawRamen,
   },
 };
+Object.assign(ADS, SPONSORS);
 export const AD_IDS = Object.keys(ADS);
+export function adAspect(id) {
+  const ad = ADS[id];
+  return ad && ad.sponsor ? ad.size[0] / ad.size[1] : AD_W / AD_H;
+}
 
 // ---------------------------------------------------------------- 텍스처 (공유 · 폰트 오면 다시 그림)
 const TEX = new Map();
@@ -41,6 +63,7 @@ export function adTex(id) {
   if (!ADS[id]) id = 'ask';
   let t = TEX.get(id);
   if (t) return t;
+  if (ADS[id].sponsor) { t = sponsorTex(ADS[id]); TEX.set(id, t); return t; }
   const c = document.createElement('canvas'); c.width = AD_W; c.height = AD_H;
   drawAd(c.getContext('2d'), ADS[id]);
   t = finishTex(c, { repeat: false, aniso: 8 });
@@ -54,6 +77,66 @@ export function adTex(id) {
       .catch(() => {});
   }
   return t;
+}
+// 협찬 광고: 대체 포스터를 먼저 그려 두고, 그림이 오면 그림 + 진짜 QR + "광고" 표시로 다시 그린다.
+// 그림을 못 불러오면 (파일 없음 · 오프라인) 대체 포스터 + QR 그대로 — 게임은 멈추지 않는다.
+// 캔버스는 폭 1600 (터치 작은 화면은 1280), 높이는 그림 비율. 그림 좌표 × k = 캔버스 좌표.
+function sponsorTex(ad) {
+  let small = false;
+  try { small = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900; } catch (e) { /* 그대로 */ }
+  const cw = small ? 1280 : 1600, ch = Math.round(cw * ad.size[1] / ad.size[0]), k = cw / ad.size[0];
+  const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+  const x = c.getContext('2d');
+  let img = null;
+  const draw = () => {
+    x.save();
+    x.clearRect(0, 0, cw, ch);
+    if (img) { x.imageSmoothingEnabled = true; x.imageSmoothingQuality = 'high'; x.drawImage(img, 0, 0, cw, ch); }
+    else { x.save(); x.scale(k, k); sponsorFallback(x, ad); x.restore(); }
+    const [qx, qy, qw, qh] = ad.qrRect;
+    try { drawQR(x, ad.qr, qx * k, qy * k, qw * k, qh * k, 'M'); } catch (e) { /* 링크가 너무 길면 QR 없이 */ }
+    x.save(); x.scale(k, k); sponsorLabel(x); x.restore();
+    x.restore();
+  };
+  draw();
+  const t = finishTex(c, { repeat: false, aniso: 8 });
+  const im = new Image();
+  im.decoding = 'async';
+  im.onload = () => { if (im.naturalWidth) { img = im; draw(); t.needsUpdate = true; } };
+  im.onerror = () => { /* 대체 포스터 그대로 */ };
+  im.src = ad.img;
+  if (document.fonts && document.fonts.load) {
+    const text = ad.brand + ad.lines.join('') + ad.cta + '광고';
+    Promise.all(['900', '700'].map((w) => document.fonts.load(`${w} 64px "Noto Sans KR"`, text).catch(() => null)))
+      .then((r) => { if (r.some((f) => f && f.length)) { draw(); t.needsUpdate = true; } })
+      .catch(() => {});
+  }
+  t.userData.sponsor = ad;
+  t.userData.loaded = () => !!img;
+  return t;
+}
+// 대체 포스터 (그림 좌표계): 흰 종이, 브랜드 · 두 줄 제목 · 화살표 문구 (QR 은 위에서 따로)
+function sponsorFallback(x, ad) {
+  const [w, h] = ad.size;
+  const g = x.createLinearGradient(0, 0, w, h); g.addColorStop(0, ad.bg[0]); g.addColorStop(1, ad.bg[1]);
+  x.fillStyle = g; x.fillRect(0, 0, w, h);
+  x.fillStyle = ad.accent; x.globalAlpha = 0.12;
+  x.beginPath(); x.arc(w * 0.8, h * 0.5, h * 0.36, 0, Math.PI * 2); x.fill();
+  x.globalAlpha = 1;
+  x.textAlign = 'left'; x.textBaseline = 'alphabetic';
+  setFont(x, 900, 64); x.fillText(ad.brand, 95, 200);
+  let size = 120;
+  for (const s of ad.lines) { setFont(x, 900, size); while (x.measureText(s).width > w * 0.6 && size > 60) { size -= 4; setFont(x, 900, size); } }
+  setFont(x, 900, size);
+  x.fillText(ad.lines[0], 90, 410); x.fillText(ad.lines[1], 90, 410 + size * 1.35);
+  setFont(x, 700, 52); x.textBaseline = 'middle'; x.fillText(ad.cta, 92, 770);
+}
+// "광고" 표시: 왼쪽 위 모서리의 작은 딱지
+function sponsorLabel(x) {
+  x.fillStyle = 'rgba(18,22,20,0.62)';
+  rr(x, 24, 22, 88, 44, 22); x.fill();
+  x.fillStyle = '#ffffff'; setFont(x, 700, 27); x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.fillText('광고', 68, 45);
 }
 export function adFontsReady() {
   if (!document.fonts || !document.fonts.check) return true;

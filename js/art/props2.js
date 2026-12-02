@@ -8,7 +8,7 @@ import * as THREE from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTex, finishTex, rng, KFONT } from './tex.js';
-import { adTex, crackTex } from './ads.js';
+import { adTex, adAspect, crackTex } from './ads.js';
 
 const PI = Math.PI;
 // ---------------------------------------------------------------- caches & helpers (local copies; props.js does not export them)
@@ -2485,12 +2485,12 @@ D.streetBin = (g) => {
 };
 
 // ---------------------------------------------------------------- 사내 광고판 (벽걸이 라이트박스, 부서지는 단계 있음)
-// o.ad: ads.js 의 광고 이름 · o.w: 포스터 폭 (높이 = 폭 × 2/3). 포스터 텍스처와 깨짐 텍스처는 광고판끼리 공유하고,
+// o.ad: ads.js 의 광고 이름 · o.w: 포스터 폭 (높이 = 폭 / 광고 비율: 지어낸 광고 3:2, 협찬 광고는 그림 비율). 포스터 텍스처와 깨짐 텍스처는 광고판끼리 공유하고,
 // 불빛(깜빡임)만 광고판마다 재질 하나씩 — 점광원 없이 emissive 로만 빛난다.
 // set(0..3): 금 · 기울어짐 · 모서리 벗겨짐 · 불빛 깜빡임 → 꺼짐, set('broken'): 판이 떨어져 나가고 브래킷과 전선만 남음
 // (조각 날리기는 toys.js 가 parts 로 한다). 등 쪽(z = 0)이 벽.
 D.adBoard = (g, o) => {
-  const W = o.w || 1.5, H = +(W * 2 / 3).toFixed(3), b = 0.045, d = 0.07, gap = 0.02;
+  const W = o.w || 1.5, H = +(W / adAspect(o.ad)).toFixed(3), b = 0.045, d = 0.07, gap = 0.02;
   const FW = W + 2 * b, FH = H + 2 * b, y0 = 0.02, zc = gap + d / 2;
   const alu = M('#2b2e34', 0.32, 0.65), steel = M('#55595f', 0.45, 0.6);
   // 벽 브래킷 (판이 떨어져도 남는다)
@@ -2498,7 +2498,7 @@ D.adBoard = (g, o) => {
   // 판 (왼쪽 위 모서리가 축: 오른쪽 아래로 처지고 아랫단이 벽에서 들린다)
   const pivot = dyn(grp(g, -FW / 2, y0 + FH, zc));
   const body = grp(pivot, FW / 2, -FH / 2, 0);
-  const frameGeo = G('adFrame' + W, () => {
+  const frameGeo = G('adFrame' + W + 'x' + H, () => {
     const parts = [
       new THREE.BoxGeometry(FW, b, d).translate(0, FH / 2 - b / 2, 0), new THREE.BoxGeometry(FW, b, d).translate(0, -FH / 2 + b / 2, 0),
       new THREE.BoxGeometry(b, FH - 2 * b, d).translate(-FW / 2 + b / 2, 0, 0), new THREE.BoxGeometry(b, FH - 2 * b, d).translate(FW / 2 - b / 2, 0, 0),
@@ -2510,7 +2510,7 @@ D.adBoard = (g, o) => {
   // 안쪽 테두리 빛 (LED) — 광고판마다 재질 (깜빡임)
   const lipM = new THREE.MeshStandardMaterial({ color: '#fffaf0', emissive: '#fff1d6', emissiveIntensity: 1.25, roughness: 0.5 });
   const lt = 0.012;
-  const lipGeo = G('adLip' + W, () => {
+  const lipGeo = G('adLip' + W + 'x' + H, () => {
     const z = d / 2 - 0.004;
     const parts = [
       new THREE.PlaneGeometry(W, lt).translate(0, H / 2 - lt / 2, z), new THREE.PlaneGeometry(W, lt).translate(0, -H / 2 + lt / 2, z),
