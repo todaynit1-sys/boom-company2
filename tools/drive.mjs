@@ -17,7 +17,7 @@ const BASE = (process.env.PPG_BASE || 'http://localhost:4260').replace(/\/$/, ''
 const port = (+process.env.PPG_CDP_BASE || 9400) + Math.floor(Math.random() * 400);
 const prof = mkdtempSync(join(process.env.SCRATCH || tmpdir(), 'cdp-'));
 const chrome = spawn('C:/Program Files/Google/Chrome/Application/chrome.exe', [
-  '--headless=new', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
+  '--headless=new', '--mute-audio', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist',
   `--remote-debugging-port=${port}`, `--user-data-dir=${prof}`, '--hide-scrollbars', `--window-size=${W},${H}`,
   '--autoplay-policy=no-user-gesture-required', 'about:blank',
 ], { stdio: 'ignore' });
