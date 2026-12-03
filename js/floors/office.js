@@ -129,8 +129,12 @@ export default {
     ctx.addNpc({ preset: 'boss', x: 11.05, z: 4.4, rotY: -PI / 2, anim: 'idle', face: 'smug', role: 'boss' });
 
     // ---- meeting room (north east), glass walls
-    ctx.decorProp('glassWall', 8.6, 0, -7.1, PI / 2, { w: 3.8, h: 2.7 }, { collide: true });
-    ctx.decorProp('glassWall', 11.3, 0, -5.2, 0, { w: 3.4, h: 2.7 }, { collide: true });
+    // (유리벽은 한 장씩 부서지는 유리 칸막이: 금 → 더 큰 금 → 휘고 → 와장창)
+    for (const z of [-8.05, -6.15]) ctx.prop('glassPane', 8.6, z, PI / 2, { w: 1.9, h: 2.7, noCast: true, name: '회의실 유리벽' });
+    for (const x of [10.45, 12.15]) ctx.prop('glassPane', x, -5.2, 0, { w: 1.7, h: 2.7, noCast: true, name: '회의실 유리벽' });
+    // 부서지는 구조물: 남쪽 벽 서버 랙(불똥 · 연기), 소파 옆 음료 자판기(캔이 쏟아진다)
+    ctx.prop('serverRack', 8.0, 8.5, PI, { noCast: true });
+    ctx.prop('drinkVend', -11.55, 8.58, PI, { noCast: true });
     ctx.dynProp('meetingTable', 10.9, 0, -7.2, PI / 2);
     for (const [x, z, r] of [[10.05, -7.75, PI / 2], [10.05, -6.65, PI / 2], [11.75, -7.75, -PI / 2], [11.75, -6.65, -PI / 2]]) ctx.dynProp('chair', x, 0, z, r);
     ctx.dynProp('tv', 12.7, 0, -7.2, -PI / 2);

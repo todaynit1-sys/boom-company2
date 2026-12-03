@@ -137,6 +137,10 @@ export default {
     // floor: spotlights aimed at the stage, speakers on tripods either side
     ctx.prop('spotlight', -8.2, -3.4, Math.atan2(8.2, -3.9));
     ctx.prop('spotlight', 8.2, -3.4, Math.atan2(-8.2, -3.9));
+    // 무대 양옆 스피커 타워 (트러스에 매단 스피커: 흔들 → 떨어짐 → 휨 → 옆으로 쿵) + 동쪽 벽 소화전함
+    ctx.prop('speakerTower', -9.5, -6.4, 0, { noCast: true });
+    ctx.prop('speakerTower', 9.5, -6.4, 0, { left: true, noCast: true });
+    ctx.prop('hydrantBox', hw, 2.2, -PI / 2, { y: 0.45, noCast: true });
     ctx.prop('speaker', -6.9, -6.5, 0.3, { tag: 'spkL', hp: 4 });
     ctx.prop('speaker', 6.9, -6.5, -0.3, { tag: 'spkR', hp: 4 });
     // the banner across the top of the stage (hung from the ceiling on two wires)

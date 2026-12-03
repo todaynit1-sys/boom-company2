@@ -454,6 +454,8 @@ export function createToys(api) {
       setState(rec, clamp(1 - rec.hp / rec.hpMax, 0, 1) * 0.35);
     } else if (rec.type === 'adBoard' && !rec.destroyed) {
       adHit(rec);
+    } else if (rec.prop.brk && !rec.destroyed) {
+      brkHit(rec);
     } else if (rec.type === 'watertank' && !rec.destroyed && rec.hp / rec.hpMax < 0.6 && rec.stage < 1) {
       rec.stage = 1; setState(rec, 'leak'); sfx('splash', { vol: 0.5 });
       fx.water(V(rec.body.position.x, 0.8, rec.body.position.z), 18, 1.6);
@@ -562,6 +564,162 @@ export function createToys(api) {
     ui.toast('광고 재게시!', 1100);
     api.emit('adRespawn', rec);
   }
+  // ---- 단계별로 부서지는 구조물 (art/props3.js: prop.brk). 남은 체력 85 · 58 · 30 % 에서 1 · 2 · 3단계, 0 이면 무너짐.
+  // 떨어져 나가는 부분(parts.drops)은 복제해서 던지고, 쏟아지는 것(parts.bits) · 계속되는 효과(live) · 무너지는 움직임(tick)은 여기서 돌린다.
+  const GLASS_C = [0xcfeefa, 0x9fd6ee, 0xffffff], STONE_C = [0xd8cdbf, 0xb8afa2, 0x8f8b84, 0xece6dc];
+  const BRK = {
+    glass: {
+      s: (r, s, c) => { sfx('breakGlass', { vol: 0.3 + s * 0.15, pitch: 1.4 - s * 0.12 }); fx.shards(c, 5 + s * 5, 1.8 + s * 0.4, fwd(), 0.03 + s * 0.006); },
+      tap: (r, c) => { sfx('hitGlass', { vol: 0.5, pitch: rnd(1.1, 1.3) }); fx.shards(c, 4, 1.6, fwd(), 0.03); },
+      b: (r, c) => { sfx('breakGlass', { vol: 1 }); after(0.09, () => sfx('breakGlass', { vol: 0.75, pitch: 0.82 })); fx.shards(c, 46, 3.6, null, 0.06); fx.shards(V(c.x, c.y + 0.7, c.z), 20, 2.4, null, 0.05); fx.debris(c, GLASS_C, 16, 3, 0.05); },
+    },
+    elec: {
+      s: (r, s, c) => { sfx('hitMetal', { vol: 0.5, pitch: 1.3 + s * 0.1 }); fx.sparks(c, 10 + s * 6, 4 + s, null, 1.1); if (s >= 2) for (let i = 0; i < 4; i++) fx.puff(V(c.x + rnd(-0.2, 0.2), c.y + 0.3, c.z + rnd(-0.2, 0.2)), V(rnd(-0.3, 0.3), rnd(0.6, 1.1), rnd(-0.3, 0.3)), 0.26, 1.5); },
+      tap: (r, c) => fx.sparks(c, 7, 3.5, null, 0.9),
+      b: (r, c) => { sfx('boom', { vol: 0.55, pitch: 1.3 }); sfx('breakMetal', { vol: 0.9 }); fx.sparks(c, 40, 6.5, null, 1.6); if (!ui.settings.calm) ui.flash('#bfe4ff', 120); for (let i = 0; i < 8; i++) fx.puff(V(c.x + rnd(-0.3, 0.3), c.y + 0.2, c.z + rnd(-0.3, 0.3)), V(rnd(-0.5, 0.5), rnd(0.7, 1.6), rnd(-0.5, 0.5)), 0.32, 2.0); },
+    },
+    water: {
+      s: (r, s, c) => { sfx(s >= 2 ? 'splash' : 'hitGlass', { vol: 0.4 + s * 0.1, pitch: 1.1 }); if (r.prop.material === 'glass') fx.shards(c, 4 + s * 3, 2, fwd(), 0.035); fx.water(c, 6 + s * 6, 1.2 + s * 0.3); },
+      tap: (r, c) => fx.water(c, 5, 1.0),
+      b: (r, c) => { sfx('splash', { vol: 1 }); after(0.12, () => sfx('splash', { vol: 0.7, pitch: 0.8 })); fx.water(c, 60, 3.0); if (r.prop.material === 'glass') { sfx('breakGlass', { vol: 0.9 }); fx.shards(c, 30, 3.2, null, 0.055); } },
+    },
+    cans: {
+      s: (r, s, c) => { sfx('hitMetal', { vol: 0.55, pitch: 0.9 }); if (s === 1) { sfx('breakGlass', { vol: 0.4, pitch: 1.3 }); fx.shards(c, 8, 2, fwd(), 0.035); } else fx.sparks(c, 8, 3.5, null, 0.9); },
+      tap: (r, c) => sfx('coin', { vol: 0.25, pitch: 0.7 }),
+      b: (r, c) => { sfx('breakMetal', { vol: 1 }); sfx('breakGlass', { vol: 0.7 }); fx.shards(c, 24, 3, fwd(), 0.05); fx.sparks(c, 22, 5, null, 1.2); },
+    },
+    stone: {
+      s: (r, s, c) => { sfx('breakCeramic', { vol: 0.45 + s * 0.12, pitch: 1.2 - s * 0.08 }); fx.debris(c, STONE_C, 8 + s * 4, 2.4, 0.06); fx.dustRing(V(c.x, 0, c.z), 0.5 + s * 0.15, 8); },
+      tap: (r, c) => fx.debris(c, STONE_C, 4, 1.8, 0.04),
+      b: (r, c) => { sfx('crash', { vol: 0.8, pitch: 0.95 }); sfx('breakCeramic', { vol: 0.9, pitch: 0.85 }); fx.debris(c, STONE_C, 26, 3.4, 0.09); fx.dustRing(V(c.x, 0, c.z), 1.3, 14); for (let i = 0; i < 6; i++) fx.puff(V(c.x + rnd(-0.4, 0.4), rnd(0.3, 1.8), c.z + rnd(-0.4, 0.4)), V(rnd(-0.6, 0.6), rnd(0.2, 0.7), rnd(-0.6, 0.6)), 0.35, 1.8); },
+    },
+    metal: {
+      s: (r, s, c) => { sfx('hitMetal', { vol: 0.55 + s * 0.1, pitch: 1.1 - s * 0.08 }); fx.sparks(c, 8 + s * 5, 4 + s * 0.6, null, 1.1); fx.debris(c, r.colors, 5 + s * 2, 2.4, 0.05); },
+      tap: (r, c) => fx.sparks(c, 5, 3, null, 0.8),
+      b: (r, c) => { sfx('breakMetal', { vol: 1 }); sfx('crash', { vol: 0.6 }); fx.sparks(c, 30, 6, null, 1.4); fx.debris(c, r.colors, 16, 3.2, 0.07); },
+    },
+    paper: {
+      s: (r, s, c) => { sfx('hitPaper', { vol: 0.7 }); sfx('hitWood', { vol: 0.45 }); fx.papers(c, 3 + s * 2, 2.2); },
+      tap: (r, c) => fx.papers(c, 2, 1.8),
+      b: (r, c) => { sfx('breakWood', { vol: 0.9 }); sfx('paper', { vol: 0.8 }); fx.papers(c, 14, 3.0); fx.debris(c, r.colors, 14, 3, 0.06); },
+    },
+  };
+  const brkPt = (rec, l, out = V()) => {
+    const root = rec.prop.parts && rec.prop.parts.root;
+    if (!root || !l) return recPos(rec, out);
+    root.updateWorldMatrix(true, false);
+    return root.localToWorld(out.set(l[0], l[1], l[2]));
+  };
+  function brkHit(rec) {
+    const f = rec.hp / rec.hpMax;
+    const st = f < 0.3 ? 3 : f < 0.58 ? 2 : f < 0.85 ? 1 : 0;
+    const c = brkPt(rec, rec.prop.fxAt);
+    if (st > rec.stage) { for (let s = rec.stage + 1; s <= st; s++) brkStage(rec, s, c, s === st); }
+    else if (rec.stage > 0) (BRK[rec.prop.brk] || BRK.metal).tap(rec, c);
+  }
+  // loud = 이번 타격의 마지막 단계만 소리 · 효과 (발차기로 두 단계를 건너뛰어도 한 번만 울린다)
+  function brkStage(rec, s, c, loud = true) {
+    rec.stage = s;
+    brkDrops(rec, s);
+    setState(rec, s);
+    if (loud) { (BRK[rec.prop.brk] || BRK.metal).s(rec, s, c); G.shake = Math.max(G.shake, 0.12 + s * 0.08); }
+    brkBits(rec, s);
+    brkLive(rec, s);
+    api.emit('brkStage', rec, 1, s);
+  }
+  function brkBreak(rec) {
+    const S = G.S, c = brkPt(rec, rec.prop.fxAt);
+    for (let s = (rec.stage | 0) + 1; s <= 3; s++) brkStage(rec, s, c, false);
+    rec.stage = 4;
+    brkDrops(rec, 'broken');
+    setState(rec, 'broken');
+    (BRK[rec.prop.brk] || BRK.metal).b(rec, c);
+    brkBits(rec, 'broken');
+    brkLive(rec, 'broken');
+    const cash = rec.prop.parts && rec.prop.parts.cash;
+    if (cash) {
+      for (let i = 0; i < cash.n; i++) after(0.1 + i * 0.09, () => {
+        api.addMoney(cash.amt, V(c.x + rnd(-0.4, 0.4), c.y + 0.3 + i * 0.12, c.z + rnd(-0.4, 0.4)), true, true);
+        api.addItem(cash.label, cash.amt);
+        sfx('coin', { vol: 0.6, pitch: 1 + i * 0.1 });
+      });
+    }
+    if (rec.prop.tick) { const st = S.toy || prep(S); (st.anim || (st.anim = new Set())).add(rec); }
+    G.shake = Math.max(G.shake, 0.55);
+    ui.toast(rec.name + ' 박살!', 1200);
+  }
+  const _wq = new THREE.Quaternion(), _ws = V();
+  function brkDrops(rec, key) {
+    const list = rec.prop.parts && rec.prop.parts.drops && rec.prop.parts.drops[key];
+    if (!list) return;
+    const S = G.S, out = V(rec.body.position.x - P.pos.x, 0, rec.body.position.z - P.pos.z);
+    if (out.lengthSq() < 1e-4) out.set(0, 0, 1); out.normalize();
+    for (const o of list) {
+      if (!o.visible) continue;
+      o.updateWorldMatrix(true, true);
+      const cl = o.clone();
+      cl.traverse((m) => { if (m.isMesh) { m.onBeforeRender = THREE.Object3D.prototype.onBeforeRender; m.castShadow = false; } });
+      const p = V(); o.matrixWorld.decompose(p, _wq, _ws);
+      cl.quaternion.copy(_wq); cl.scale.copy(_ws); cl.visible = true;
+      fx.toss(cl, p, V(out.x * rnd(1.2, 2.4) + rnd(-0.6, 0.6), rnd(1.0, 2.6), out.z * rnd(1.2, 2.4) + rnd(-0.6, 0.6)), 4, S.F.group);
+      after(0.45, () => { sfx('hitMetal', { vol: 0.5, pitch: 0.7 }); fx.dustRing(V(cl.position.x, 0, cl.position.z), 0.6, 8); });
+    }
+  }
+  function brkBits(rec, key) {
+    const B = rec.prop.parts && rec.prop.parts.bits; if (!B) return;
+    const n = B.n && B.n[key]; if (!n) return;
+    const S = G.S, c = brkPt(rec, B.at), q = new THREE.Quaternion();
+    rec.prop.parts.root.getWorldQuaternion(q);
+    const f = V(0, 0, 1).applyQuaternion(q); f.y = 0; f.normalize();
+    for (let i = 0; i < n; i++) {
+      const m = B.make();
+      m.rotation.set(rnd(0, 6), rnd(0, 6), rnd(0, 6));
+      fx.toss(m, V(c.x + rnd(-0.15, 0.15), c.y + rnd(-0.05, 0.1), c.z + rnd(-0.15, 0.15)), V(f.x * rnd(1, 2.6) + rnd(-0.8, 0.8), rnd(0.8, 2.4), f.z * rnd(1, 2.6) + rnd(-0.8, 0.8)), 9, S.F.group);
+    }
+  }
+  function brkLive(rec, key) {
+    const L = rec.prop.live && rec.prop.live[key]; if (!L) return;
+    const st = G.S.toy || prep(G.S);
+    (st.live || (st.live = [])).push({ rec, k: L.k, t: 0, sec: L.sec, at: L.at, dir: L.dir || [0, 0, 1], acc: 0 });
+  }
+  const _lp = V(), _ld = V(), _lq = new THREE.Quaternion();
+  function updateBrk(S, dt) {
+    const st = S.toy;
+    if (st.anim && st.anim.size) {
+      for (const rec of st.anim) {
+        let r = null;
+        try { r = rec.prop.tick(dt); } catch (e) { api.report(e); r = 'done'; }
+        if (r === 'land') {
+          const c = recPos(rec);
+          sfx('crash', { vol: 0.85, pitch: 0.9 }); sfx('breakMetal', { vol: 0.6, pitch: 0.8 });
+          fx.dustRing(V(c.x, 0, c.z), 1.4, 14); G.shake = Math.max(G.shake, 0.6);
+          api.alarmAt(c, 10);
+        } else if (r === 'done') st.anim.delete(rec);
+      }
+    }
+    if (!st.live || !st.live.length) return;
+    for (let i = st.live.length - 1; i >= 0; i--) {
+      const L = st.live[i];
+      L.t += dt;
+      if (L.t > L.sec || L.rec.removed) { st.live.splice(i, 1); continue; }
+      const fade = 1 - L.t / L.sec;
+      const p = brkPt(L.rec, L.at, _lp);
+      const rate = L.k === 'jet' ? 60 : L.k === 'drip' ? 7 : L.k === 'smoke' ? 7 : 3;
+      L.acc += dt * rate * (L.k === 'drip' ? 1 : 0.4 + 0.6 * fade);
+      while (L.acc > 1) {
+        L.acc -= 1;
+        if (L.k === 'smoke') fx.puff(V(p.x + rnd(-0.12, 0.12), p.y, p.z + rnd(-0.12, 0.12)), V(rnd(-0.2, 0.2), rnd(0.5, 1.0), rnd(-0.2, 0.2)), 0.22 + rnd(0, 0.12), 1.8);
+        else if (L.k === 'spark') { fx.sparks(V(p.x + rnd(-0.1, 0.1), p.y + rnd(-0.1, 0.1), p.z), 6, 3.2, null, 0.8); if (Math.random() < 0.3) sfx('hitMetal', { vol: 0.12, pitch: 2.2 }); }
+        else if (L.k === 'drip') fx.drop(p, V(rnd(-0.15, 0.15), rnd(-0.6, -0.1), rnd(-0.15, 0.15)));
+        else {
+          L.rec.prop.parts.root.getWorldQuaternion(_lq);
+          _ld.set(L.dir[0], L.dir[1], L.dir[2]).applyQuaternion(_lq).normalize();
+          const sp = 4.2 * (0.45 + 0.55 * fade);
+          fx.drop(p, V(_ld.x * sp + rnd(-0.35, 0.35), _ld.y * sp + rnd(-0.2, 0.4), _ld.z * sp + rnd(-0.35, 0.35)));
+        }
+      }
+    }
+  }
   const PART_GEO = { mirror: new THREE.BoxGeometry(0.16, 0.1, 0.09), wheel: new THREE.TorusGeometry(0.26, 0.11, 8, 16) };
   const TIRE_MAT = new THREE.MeshStandardMaterial({ color: '#232428', roughness: 0.85 });
   function tossPart(rec, kind) {
@@ -587,6 +745,7 @@ export function createToys(api) {
       return true;
     }
     if (t === 'adBoard') { adBreak(rec); return true; }
+    if (rec.prop.brk) { brkBreak(rec); return true; }
     if (t === 'drum') { drumBurst(rec, c); return false; }
     if (t === 'balloon' || rec.prop.floats) { sfx('pop', { vol: 0.9, pitch: rnd(0.9, 1.2) }); fx.debris(c, rec.colors, 10, 2, 0.03); return true; }
     if (t === 'aquarium' || t === 'sojuFridge') { setState(rec, 'broken'); sfx('splash', { vol: 0.9 }); fx.water(V(c.x, 1.0, c.z), 46, 2.6); return true; }
@@ -728,6 +887,7 @@ export function createToys(api) {
     const S = G.S; if (!S) return { thrust: 0 };
     prep(S);
     updateAds(S, dt);
+    updateBrk(S, dt);
     updateRain(S, dt);
     updateWindows(S, dt);
     if (P.y <= 0.02 && T.flew && !(P.held && WEAPON[P.held.type] === 'spray' && attackDown)) T.flew = false;

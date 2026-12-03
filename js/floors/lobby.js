@@ -124,8 +124,9 @@ export default {
     ctx.prop('cart', 2.3, 6.7, 0.3, { tag: 'parcelCart' });
     for (const [x, z, s, y] of [[0.35, 8.4, 'm', 0], [0.95, 8.45, 'm', 0], [0.4, 8.4, 's', 0.32], [1.45, 8.5, 's', 0]]) ctx.prop('parcel', x, z, x * 2, { s, y });
     // misc
-    ctx.decorProp('vending', -2.3, 0, 8.55, PI, {}, { collide: true });
-    ctx.decorProp('vending', -1.35, 0, 8.55, PI, {}, { collide: true });
+    // 음료 자판기 둘 (부서지는 판: 금 → 깜빡 · 캔 → 기울고 → 캔 와르르)
+    ctx.prop('drinkVend', -2.38, 8.58, PI, { noCast: true });
+    ctx.prop('drinkVend', -1.38, 8.58, PI, { color: '#2a6fbf', noCast: true });
     ctx.dynProp('trashcan', -0.6, 0, 8.7);
     // 사내 광고판 (천장이 높아 크게): 카페 쪽 서벽, 남쪽 벽
     ctx.adBoard(-13, 5.0, PI / 2, { ad: 'ailab', w: 2.0, y: 1.15 }); // 협찬 (AI시험연구소, 진짜 QR)
@@ -136,7 +137,8 @@ export default {
     ctx.dynProp('cone', 1.2, 0, -7.4);
     ctx.dynProp('cone', 4.9, 0, -7.2);
     ctx.dynProp('trashcan', 5.1, 0, -8.5);
-    for (const [x, z] of [[-1.5, -2.6], [-1.5, 4.2], [6.5, 1.6]]) ctx.decorProp('pillar', x, 0, z, 0, { h: H, color: '#d8cdbf' }, { collide: true });
+    // 대리석 마감 기둥: 맞을 때마다 타일이 떨어져 시멘트 · 철근이 드러난다 (기둥은 그대로 서 있다)
+    for (const [x, z] of [[-1.5, -2.6], [-1.5, 4.2], [6.5, 1.6]]) ctx.prop('cladPillar', x, z, 0, { h: H, color: '#d8cdbf' });
 
     ctx.spawn(8.5, 0, -PI / 2);
     A.hide = [V(-1.5, 0, -3.25), V(-1.5, 0, 4.85), V(6.5, 0, 2.25), V(11.5, 0, 8.0)];

@@ -6,7 +6,9 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeProp, deskTopLayout, PROP_TYPES } from './art/props.js';
-import { makeProp2, tex2 } from './art/props2.js';
+import { makeProp2, tex2, addProps } from './art/props2.js';
+import { D3 } from './art/props3.js';
+addProps(D3); // 단계별로 부서지는 구조물 (props2 와 같은 가격 단위)
 import { tex, canvasTex, KFONT } from './art/tex.js';
 import { FLOORS, FLOOR_BY_ID } from './floors/index.js';
 
@@ -248,7 +250,7 @@ function placeProp(F, type, x, z, rotY = 0, o = {}) {
     return { prop: p, type, x, y, z, rotY, as, rec: null };
   }
   F.group.add(p.group);
-  const spec = { prop: p, type, x, y, z, rotY, tag: o.tag || null, opts: art, as, fixed: as === 'fixed' || as === 'hang', hang: as === 'hang', hp: o.hp || 0, flip: !!o.flip };
+  const spec = { prop: p, type, x, y, z, rotY, tag: o.tag || null, opts: art, as, fixed: as === 'fixed' || as === 'hang', hang: as === 'hang', hp: o.hp || p.hp || 0, flip: !!o.flip };
   if (as === 'fixed' && blocks) addRect(F, x, z, p.size.x * sc / 2, p.size.z * sc / 2, rotY, y + p.size.y * sc);
   F.props.push(spec);
   return spec;

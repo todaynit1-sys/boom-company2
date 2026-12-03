@@ -138,6 +138,9 @@ export default {
     ctx.prop('plantBig', -12.4, 5.6);
     ctx.prop('plantBig', 3.3, -8.4);
     ctx.prop('plantBig', 2.6, 8.4);
+    // 남쪽 벽: 활어 수조 (금 → 물이 샘 → 와장창, 생선이 파닥), 소화전함 (문 → 호스 → 물줄기)
+    ctx.prop('liveTank', -3.0, hd - 0.4, PI, { noCast: true });
+    ctx.prop('hydrantBox', 1.2, hd, PI, { y: 0.45, noCast: true });
     ctx.prop('plant', 6.3, 8.5);
     ctx.prop('extinguisher', -12.8, 3.9, PI / 2);
     // 사내 광고판: 엘리베이터에서 뻗은 통로 끝 동쪽 벽, 남쪽 벽 가운데 (징두리 위)

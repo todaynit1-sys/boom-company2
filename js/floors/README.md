@@ -105,6 +105,11 @@ Floor hooks can count anything with `game.emit(kind, rec)` (bumps `kind`, `kind:
   `adBoard` (cracks → tilt + flicker → peeled corner + dying light → poster shatters, frame drops; 1–2 per indoor
   floor; roof / B2 / street use `ctx.adStand`, the same board on posts),
   wall/ceiling mounted things with mass (cctv, banner, portrait, mirrorball) drop when hit.
+* staged structures (`art/props3.js`, generic `brk` path in `toys.js`): hp 85 / 58 / 30 % → `set(1..3)`, 0 → collapse
+  (drops, bits, cash, lingering smoke / sparks / water jet, `tick` fall + dust). `glassPane` (w, h, name, price),
+  `serverRack`, `drinkVend` (color), `sculpture`, `speakerTower` (left), `hydrantBox` (wall), `cladPillar` (h, color),
+  `liveTank`, `payStation`, `satDish`, `roofVent`, `phoneBooth`, `newsStand`. Place with `noCast: true`; fixed, so keep
+  them off paths. Each stage emits `brkStage` (n = stage).
 
 ## Scene (optional story situation)
 본게임은 **레벨**이다: 상황 하나 = 레벨 하나 (`main.js → LEVELS`, 하루의 시간 순서로 1~8). 레벨은 상황 → 스트레스 100% →

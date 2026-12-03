@@ -105,8 +105,11 @@ export default {
     const glass = (x, z, rotY, w) => ctx.decorProp('glassWall', x, 0, z, rotY, { w, h: H }, { collide: true, cast: false });
     glass(BR_X, (-hd + BR_DOOR_W[0]) / 2, PI / 2, BR_DOOR_W[0] + hd);
     glass(BR_X, (BR_DOOR_W[1] + BR_Z) / 2, PI / 2, BR_Z - BR_DOOR_W[1]);
-    glass((BR_X + BR_DOOR_S[0]) / 2, BR_Z, 0, BR_DOOR_S[0] - BR_X);
-    glass((BR_DOOR_S[1] + hw) / 2, BR_Z, 0, hw - BR_DOOR_S[1]);
+    // 홀 쪽 유리벽은 한 장씩 부서진다 (금 → 휨 → 와장창)
+    const pane = (x, w) => ctx.prop('glassPane', x, BR_Z, 0, { w, h: H, noCast: true, name: '대회의실 유리벽', price: 60000 });
+    pane((BR_X + BR_DOOR_S[0]) / 2, BR_DOOR_S[0] - BR_X);
+    const pw = (hw - BR_DOOR_S[1]) / 3;
+    for (let i = 0; i < 3; i++) pane(BR_DOOR_S[1] + pw * (i + 0.5), pw);
     wallSign(ctx, '대회의실', 9.4, 2.55, BR_Z + 0.05, 0, 1.0);
 
     // ---------------- ceiling: light panels + sprinklers
@@ -234,6 +237,8 @@ export default {
     ctx.adBoard(-5.3, CEO_Z + 0.205, 0, { ad: 'ailab', w: 1.5 }); // 협찬 (AI시험연구소, 진짜 QR)
     ctx.adBoard(hw, 5.4, -PI / 2, { ad: 'ask' });
     ctx.prop('extinguisher', 3.0, hd - 0.22, PI);
+    // 엘리베이터 홀 청동 조형물 (공 → 고리 → 기둥 순서로 떨어진다)
+    ctx.prop('sculpture', 3.8, 6.95, -0.3, { noCast: true });
 
     // ---------------- anchors
     ctx.spawn(0.4, -3.1, -PI / 2 - 0.12);

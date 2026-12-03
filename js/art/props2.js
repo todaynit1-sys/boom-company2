@@ -2606,6 +2606,9 @@ function crackMat(st) {
 }
 
 export const PROP2_TYPES = Object.keys(D);
+// props3.js (단계별로 부서지는 구조물) 가 같은 도우미 · 재질 캐시를 쓴다. level.js 가 addProps(D3) 로 등록.
+export const K = { M, G, boxG, rboxG, cylG, sphG, planeG, torG, add, B, RB, C, S, noShadow, dyn, grp, rod, texMat, glowMat, glow, fitText, rrect, polyG, bake, T, P, shade, crackMat, scatterG, mergeGeo: mergeGeometries };
+export function addProps(obj) { for (const k of Object.keys(obj)) { D[k] = obj[k]; if (!PROP2_TYPES.includes(k)) PROP2_TYPES.push(k); } }
 
 // ---------------------------------------------------------------- assembly (same as props.js: merge static meshes by material, cached)
 const KEEP = new Set(['position', 'normal', 'uv']);

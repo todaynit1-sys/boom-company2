@@ -147,6 +147,9 @@ export default {
     ctx.npc('workerM2', 8.5, 9.2, { rotY: 2.5, anim: 'phone', role: 'rider', variantSeed: 308,
       look: { shirt: '#2f74d0', pants: '#2b2d31', tie: null, lanyard: false },
       lines: ['배달 왔습니다~', '아 콜이 안 잡히네', '여기 주차 잠깐만요!'] });
+    // 부서지는 구조물: 남쪽 보도 끝 공중전화 부스, 분수 앞 가판대
+    ctx.prop('phoneBooth', -18.4, 7.35, PI, { noCast: true });
+    ctx.prop('newsStand', -7.4, -3.6, PI, { noCast: true });
     ctx.prop('kickboard', -14.6, 8.7, 0.4, SMALL);
     ctx.prop('kickboard', -15.5, 8.8, 0.5, SMALL);
     ctx.prop('planterBox', -10.8, 9.5, 0, { hp: 3 });

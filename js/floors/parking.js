@@ -112,6 +112,10 @@ export default {
     ctx.prop('alarmBell', -hw, 4.3, PI / 2, { y: 1.25 });
     ctx.prop('extinguisher', -13.65, 3.4, PI / 2);
     ctx.prop('extinguisher', 5.6, 8.7, PI);
+    // 부서지는 구조물: 엘리베이터 옆 무인 정산기(화면 → 불똥 → 동전통), 남쪽 벽 소화전함, 서쪽 구석 음료 자판기
+    ctx.prop('payStation', -13.4, -3.05, PI / 2, { noCast: true });
+    ctx.prop('hydrantBox', -3.2, hd, PI, { y: 0.45, noCast: true });
+    ctx.prop('drinkVend', -13.45, 6.6, PI / 2, { color: '#3f8f4a', noCast: true });
 
     // ---------------- 세워 둔 광고판 두 개: 빈 주차 칸 안쪽 벽에 붙여서 (통로 · 차 · 지게차 길 밖)
     ctx.adStand(0, hd - 0.3, PI, { ad: 'ailab' }); // 남쪽 벽, 빈 칸 두 개 사이 — 협찬 (AI시험연구소, 진짜 QR)

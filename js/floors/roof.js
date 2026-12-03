@@ -127,7 +127,9 @@ export default {
     for (let i = 0; i < 8; i++) ctx.prop('acunit', IN_X - 0.2, -3.3 + i * 1.12, -PI / 2);
 
     // ---------------- vents, antenna
-    for (const [x, z] of [[-6.6, -7.4], [4.9, -7.5], [6.3, 2.9], [-5.6, 3.4]]) ctx.prop('vent', x, z);
+    // 빙글빙글 도는 배기 팬 넷 (흔들 → 기울고 → 머리가 날아간다) + 위성 안테나 (접시 → 불똥 → 기둥 휨 → 접시 떨어짐)
+    for (const [x, z] of [[-6.6, -7.4], [4.9, -7.5], [6.3, 2.9], [-5.6, 3.4]]) ctx.prop('roofVent', x, z, 0, { noCast: true });
+    ctx.prop('satDish', 6.6, -7.3, 0, { noCast: true });
     ctx.prop('antenna', 12.5, -7.9, 0.3);
 
     // ---------------- smokers' pergola (SE): wooden frame, benches, ashtrays, vending machine
