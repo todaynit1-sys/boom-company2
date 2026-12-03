@@ -113,6 +113,10 @@ export default {
     ctx.prop('extinguisher', -13.65, 3.4, PI / 2);
     ctx.prop('extinguisher', 5.6, 8.7, PI);
 
+    // ---------------- 세워 둔 광고판 두 개: 빈 주차 칸 안쪽 벽에 붙여서 (통로 · 차 · 지게차 길 밖)
+    ctx.adStand(0, hd - 0.3, PI, { ad: 'ailab' }); // 남쪽 벽, 빈 칸 두 개 사이 — 협찬 (AI시험연구소, 진짜 QR)
+    ctx.adStand(-3.75, -hd + 0.3, 0, { ad: 'kaltoe' }); // 북쪽 벽, 고깔 세운 빈 칸 안쪽
+
     // ---------------- elevators (west wall, facing +x)
     evZ.forEach((z, i) => ctx.elevator(-hw, z, PI / 2, 'B2', i));
     ctx.decorProp('floorSign', -hw + 0.015, 1.55, 0, PI / 2, { text: 'B2', h: 0.42, color: '#f2f2ea' });

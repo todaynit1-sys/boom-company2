@@ -173,6 +173,10 @@ export default {
     // the secret smoking spot between the stair-house and the garden
     ctx.prop('ashtray', -10.7, 4.0);
 
+    // ---------------- 세워 둔 광고판 두 개: 난간에 등을 대고 옥상 쪽을 본다 (승강기 → 헬기장 길, 텃밭 · 휴게 자리, 물탱크 · 태양광 밖)
+    ctx.adStand(-9.0, -IN_Z + 0.32, 0, { ad: 'ailab' }); // 북쪽 난간, 계단실과 태양광 사이 — 협찬 (AI시험연구소, 진짜 QR)
+    ctx.adStand(-5.6, IN_Z - 0.32, PI, { ad: 'ramen' }); // 남쪽 난간, 텃밭과 파라솔 사이
+
     // ---------------- people (on a break; they flee when the rampage starts)
     ctx.npc('workerM2', -9.75, 4.25, { rotY: -2.4, anim: 'armsCrossed', role: 'smoker', rank: 'mid', face: 'relief', variantSeed: 91,
       lines: ['여기서 부장님 얘기하면 안 돼…', '한 대만 피고 갈게~', '옥상 바람이 최고야'] });

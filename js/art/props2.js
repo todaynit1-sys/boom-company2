@@ -2490,11 +2490,27 @@ D.streetBin = (g) => {
 // set(0..3): 금 · 기울어짐 · 모서리 벗겨짐 · 불빛 깜빡임 → 꺼짐, set('broken'): 판이 떨어져 나가고 브래킷과 전선만 남음,
 // set('fresh'): 새 판으로 다시 (협찬 광고 재게시)
 // (조각 날리기는 toys.js 가 parts 로 한다). 등 쪽(z = 0)이 벽.
-D.adBoard = (g, o) => {
+// o.stand: 세워 두는 광고판 (옥상 · 주차장 · 거리) — 같은 판을 o.lift 높이(기본 0.75 m)에 올리고, 뒤에 기둥 두 개 + 위아래 가로대 +
+// 뒤로 버티는 사선 받침 + 콘크리트 받침돌. 판이 떨어져도 기둥은 남는다. 앞이 +z, 뒷면은 어두운 알루미늄 판.
+D.adBoard = (g0, o) => {
   const W = o.w || 1.5, H = +(W / adAspect(o.ad)).toFixed(3), b = 0.045, d = 0.07, gap = 0.02;
   const FW = W + 2 * b, FH = H + 2 * b, y0 = 0.02, zc = gap + d / 2;
   const alu = M('#2b2e34', 0.32, 0.65), steel = M('#55595f', 0.45, 0.6);
-  // 벽 브래킷 (판이 떨어져도 남는다)
+  const stand = !!o.stand, L = stand ? (o.lift != null ? o.lift : 0.75) : 0;
+  const g = stand ? grp(g0, 0, L, 0) : g0; // 판 쪽 기준 (벽걸이: 그대로)
+  if (stand) {
+    const post = M('#3d4148', 0.5, 0.55), conc = M('#a9a59c', 0.95, 0, null, 'adStandConc'), hz = M('#f2c21b', 0.6, 0, null, 'adStandStripe');
+    const px = FW / 2 - 0.16, top = L + y0 + FH + 0.02, pz = -0.045;
+    for (const sx of [-1, 1]) {
+      B(g0, 0.09, top + 0.07, 0.09, post, sx * px, 0, pz);                       // 기둥
+      RB(g0, 0.34, 0.2, 0.56, 0.03, conc, sx * px, 0, -0.06, 2);                 // 받침돌
+      B(g0, 0.345, 0.05, 0.565, hz, sx * px, 0.12, -0.06);                       // 노란 띠
+      B(g0, 0.05, 0.846, 0.05, post, sx * px, 0.6 - 0.423, -0.1825, 0.331);      // 뒤 사선 받침
+    }
+    B(g0, 2 * px + 0.09, 0.07, 0.07, post, 0, top, pz);                          // 위 가로대 (전선이 여기서 늘어진다)
+    B(g0, 2 * px + 0.09, 0.06, 0.06, post, 0, L - 0.1, pz);                      // 아래 가로대
+  }
+  // 벽 브래킷 (판이 떨어져도 남는다; 세운 판은 기둥에 붙는 브래킷)
   for (const sx of [-1, 1]) for (const yy of [y0 + 0.08, y0 + FH - 0.12]) B(g, 0.07, 0.05, gap + 0.012, steel, sx * (FW / 2 - 0.16), yy, (gap + 0.012) / 2);
   // 판 (왼쪽 위 모서리가 축: 오른쪽 아래로 처지고 아랫단이 벽에서 들린다)
   const pivot = dyn(grp(g, -FW / 2, y0 + FH, zc));
@@ -2507,7 +2523,8 @@ D.adBoard = (g, o) => {
     ].map((x) => x.toNonIndexed());
     const m = mergeGeometries(parts); parts.forEach((x) => x.dispose()); return m;
   });
-  const frame = noShadow(add(body, frameGeo, alu, 0, 0, 0));
+  const frame = add(body, frameGeo, alu, 0, 0, 0);
+  if (!stand) noShadow(frame); // (세운 판은 바닥에 그림자)
   // 안쪽 테두리 빛 (LED) — 광고판마다 재질 (깜빡임)
   const lipM = new THREE.MeshStandardMaterial({ color: '#fffaf0', emissive: '#fff1d6', emissiveIntensity: 1.25, roughness: 0.5 });
   const lt = 0.012;
@@ -2562,7 +2579,7 @@ D.adBoard = (g, o) => {
   const TILT = [0, -0.014, -0.045, -0.1], LEAN = [0, 0, -0.035, -0.09];
   let st = 0;
   return {
-    name: '광고판', mass: 0, price: 1000000, material: 'glass', mount: 'wall',
+    name: '광고판', mass: 0, price: 1000000, material: 'glass', mount: stand ? undefined : 'wall', stand,
     parts: { pivot, body, frame, poster, posterM, lipM, W, H, d },
     set(sv) {
       if (sv === 'broken') {

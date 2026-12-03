@@ -326,6 +326,9 @@ function makeCtx(F, spec, low) {
     // 사내 광고판: (x, z) = 벽면 위의 점, rotY = 방 쪽. ad = art/ads.js 광고 이름 (협찬 'ailab' 포함), w = 포스터 폭(기본 1.5 m, 높이 = 폭 / 광고 비율),
     // y = 판 아랫단 높이. 주먹 10~20대(광고판마다 무작위, 발차기는 2대 몫)에 부서진다.
     adBoard: (x, z, rotY, o = {}) => placeProp(F, 'adBoard', x, z, rotY, Object.assign({ y: 1.05, noCast: true, tag: null, hp: 10 + Math.floor(Math.random() * 11), mirror: Math.random() < 0.5 }, o)),
+    // 세워 두는 광고판 (같은 포스터 · 같은 부서짐): (x, z) = 받침 한가운데, rotY = 포스터가 보는 쪽. 깊이 0.56 m 의 얇은 고정물 —
+    // 걷기 · 카메라는 기둥처럼 막는다(판 꼭대기 ≈ 2.1 m 라 그 위로 보는 카메라는 그대로). lift = 판 아랫단 높이(기본 0.75), w 기본 1.7
+    adStand: (x, z, rotY, o = {}) => placeProp(F, 'adBoard', x, z, rotY, Object.assign({ stand: true, y: 0, w: 1.7, tag: null, hp: 10 + Math.floor(Math.random() * 11), mirror: Math.random() < 0.5 }, o)),
     decorProp: (type, x, y, z, rotY, opts, place) => decorProp(F, type, x, y, z, rotY, opts, place),
     dynProp: (type, x, y, z, rotY, opts, tag) => dynProp(F, type, x, y, z, rotY, opts, tag),
     liveProp: (type, x, y, z, rotY, opts, collide) => liveProp(F, type, x, y, z, rotY, opts, collide),

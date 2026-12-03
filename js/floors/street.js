@@ -106,7 +106,7 @@ export default {
     ctx.prop('cone', -1.6, FACADE + 2.2);
 
     // ---------------- near kerb: bollards, lamps, trees, hydrant, the boss's car with its chauffeur
-    for (const x of [-18.6, -15.2, -11.8, -5.0, 4.6, 7.4, 12.6, 15.6, 18.8]) ctx.prop('bollard', x, -3.0, 0, SMALL);
+    for (const x of [-18.6, -15.2, -11.8, -5.0, 4.6, 7.4, 12.6, 18.8]) ctx.prop('bollard', x, -3.0, 0, SMALL);
     for (const x of [-11.2, 2.7, 13.8]) ctx.prop('streetLamp', x, -3.25, 0, { hp: 3 });
     for (const x of [-17.2, -6.2, 6.0, 17.2]) tree(ctx, x, -3.75);
     ctx.prop('fireHydrant', -2.9, -3.15, 0, { tag: 'hydrantN', noCast: true });
@@ -151,6 +151,12 @@ export default {
     ctx.prop('kickboard', -15.5, 8.8, 0.5, SMALL);
     ctx.prop('planterBox', -10.8, 9.5, 0, { hp: 3 });
     ctx.prop('bench', -13.0, 9.5, PI);
+
+    // ---------------- 세워 둔 광고판 세 개: 회사 유리벽에 등을 대고 하나, 차도 쪽 가로수 · 볼라드 줄에 둘 (모두 광장 쪽을 본다).
+    // 보행자 길(z −5.6 · 9.6), 회전문 · 캐노피, 횡단보도, 차도 밖
+    ctx.adStand(-10.6, FACADE + 0.33, 0, { ad: 'ailab' }); // 협찬 (AI시험연구소, 진짜 QR)
+    ctx.adStand(-13.6, -3.4, PI, { ad: 'cafe' });
+    ctx.adStand(15.3, -3.45, PI, { ad: 'approval' }); // (볼라드 하나 자리)
 
     // ---------------- pedestrians (main.js walks them along their beat via hooks.onTick until they panic)
     ctx.npc('workerF1', -15, -5.6, { rotY: PI / 2, anim: 'walk', role: 'ped', variantSeed: 311, px0: -17, px1: 16, pz: -5.6, lines: ['오늘 점심 뭐 먹지?', '날씨 좋다~'] });
