@@ -2031,7 +2031,8 @@ D.sprinkler = (g) => {
 // ================================================================= 밖 · 회사 앞 거리 (street)
 const shelterGlass = () => M('#cfe8f2', 0.05, 0.05, { transparent: true, opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }, 'shelterGlass');
 // moving parts built loose in a plain group, merged per material into a dyn group (fewer draws, still swappable)
-function bake(loose, into, cast = false) { for (const p of mergeStatic(loose)) { const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = cast && p.cast; m.receiveShadow = true; m.renderOrder = p.order; into.add(m); } return into; }
+// (합친 기하는 이 물건 하나의 것: userData.own → 층을 버릴 때 level.js disposeFloor 가 같이 버린다. 안 그러면 판을 다시 할 때마다 쌓였다)
+function bake(loose, into, cast = false) { for (const p of mergeStatic(loose)) { p.geo.userData.own = true; const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = cast && p.cast; m.receiveShadow = true; m.renderOrder = p.order; into.add(m); } return into; }
 // glass panes that crack on set('broken'): pass the panes' parent (a dyn group)
 function crackable(group) {
   const list = [];

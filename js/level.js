@@ -449,7 +449,14 @@ export function buildFloor(kind, { low = false } = {}) {
 export function disposeFloor(F) {
   if (!F) return;
   if (F.group.parent) F.group.parent.remove(F.group);
+  // 물건마다 따로 만든 기하 (props2/3 의 bake: 움직이는 부분) — 던져진 복제도 같은 기하라 한 번에 버린다
+  const own = new Set();
+  F.group.traverse((o) => { if (o.geometry && o.geometry.userData.own) own.add(o.geometry); });
+  for (const g of own) g.dispose();
   for (const g of F.disposables) g.dispose();
+  // 층 그룹을 비운다 (자식들의 parent 끊기): 층 밖 어딘가에 남은 참조 하나(예: 이름표 스프라이트 목록)가 parent 를 타고
+  // 옛 층 전체(물리 세계 · 물건 · 사람)를 붙잡아, 새 판마다 JS 힙이 ~6 MB 씩 쌓였다
+  F.group.clear();
   F.disposables.length = 0;
 }
 

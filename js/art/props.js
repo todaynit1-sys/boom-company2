@@ -733,7 +733,7 @@ D.revolvingDoor = (g) => {
     B(w, 0.04, 2.24, 0.04, metal, 1.07, 0.03, 0);
     B(w, 0.5, 0.03, 0.05, metal, 0.6, 1.0, 0);
   }
-  for (const p of mergeStatic(loose)) { const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = p.cast; m.receiveShadow = true; wings.add(m); }
+  for (const p of mergeStatic(loose)) { p.geo.userData.own = true; const m = new THREE.Mesh(p.geo, p.mat); m.castShadow = p.cast; m.receiveShadow = true; wings.add(m); } // (own: 층을 버릴 때 같이)
   g.userData.wings = wings;
   return { name: '회전문', mass: 0, price: 0, material: 'glass', set(a) { wings.rotation.y = +a || 0; } };
 };

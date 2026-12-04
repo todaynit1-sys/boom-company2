@@ -34,6 +34,8 @@ export const WEAPON = { megaphone: 'shout', tambourine: 'jingle', trophy: 'club'
 const WEAPON_TEXT = { shout: '소리치기', jingle: '흔들기', club: '휘두르기', bottle: '휘두르기', spray: '뿌리기(누르고 있기)' };
 const CAR_HP = { normal: 18, boss: 26 };
 const SPRAY_MAX = 7; // seconds of extinguisher
+const GOLD = { geo: null, mat: null }; // 금고 금괴 (공유)
+const MIRROR_M = new Map(); // 차 거울 조각 재질 (색마다 하나)
 
 export function createToys(api) {
   const { G, P, fx, sfx, after, ui } = api;
@@ -724,7 +726,9 @@ export function createToys(api) {
   const TIRE_MAT = new THREE.MeshStandardMaterial({ color: '#232428', roughness: 0.85 });
   function tossPart(rec, kind) {
     const S = G.S, c = recPos(rec);
-    const m = new THREE.Mesh(PART_GEO[kind], kind === 'wheel' ? TIRE_MAT : new THREE.MeshStandardMaterial({ color: rec.colors[0] || 0x888888, roughness: 0.4 }));
+    const col = rec.colors[0] || 0x888888;
+    let mm = MIRROR_M.get(col); if (!mm) MIRROR_M.set(col, (mm = new THREE.MeshStandardMaterial({ color: col, roughness: 0.4 })));
+    const m = new THREE.Mesh(PART_GEO[kind], kind === 'wheel' ? TIRE_MAT : mm);
     m.castShadow = true;
     const d = fwd();
     fx.toss(m, V(c.x, c.y + 0.4, c.z), V(d.x * 3 + rnd(-1.5, 1.5), 4, d.z * 3 + rnd(-1.5, 1.5)), 8, S.F.group);
@@ -778,7 +782,7 @@ export function createToys(api) {
   }
   function safeSpill(rec, c) {
     sfx('breakMetal', { vol: 1 });
-    const bar = new THREE.BoxGeometry(0.16, 0.06, 0.08), gm = new THREE.MeshStandardMaterial({ color: '#f0c04a', roughness: 0.25, metalness: 0.85 });
+    const bar = GOLD.geo || (GOLD.geo = new THREE.BoxGeometry(0.16, 0.06, 0.08)), gm = GOLD.mat || (GOLD.mat = new THREE.MeshStandardMaterial({ color: '#f0c04a', roughness: 0.25, metalness: 0.85 })); // (한 번만 만든다)
     const S = G.S, q = rec.body.quaternion, yaw = Math.atan2(2 * (q.x * q.z + q.w * q.y), 1 - 2 * (q.x * q.x + q.y * q.y));
     const f = V(Math.sin(yaw), 0, Math.cos(yaw));
     const bonus = Math.round(Math.max(20000, rec.price * 0.08));
