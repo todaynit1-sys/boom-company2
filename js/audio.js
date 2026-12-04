@@ -735,6 +735,44 @@ const SFX = {
     crack(c, o, t, { bp: 2200 * p, q: 1.2, v: 0.5, d: 0.003 }),
     tone(c, o, t, { type: 'triangle', f: 560 * p, f1: 400 * p, g: 0.05, a: 0.001, d: 0.09, v: 0.45 }),
     tone(c, o, t + 0.01, { f: 210 * p, fs: [[0.08, 330 * p], [0.22, 250 * p]], vib: [19, 38], a: 0.005, h: 0.05, d: 0.2, v: 0.16 })),
+  // ---- 잡기 · 던지기 (grab.js) — no voices, all cloth / body / wood-block sounds
+  // 덥석: a cloth snatch (two quick swishes) + a soft chest thud
+  grab: (c, o, t, p) => M(
+    noise(c, o, t, { bp: 1500 * p, q: 0.9, ffs: [[0.05, 2400 * p]], a: 0.004, d: 0.06, v: 0.45 }),
+    noise(c, o, t + 0.055, { bp: 1100 * p, q: 1.1, a: 0.002, d: 0.05, v: 0.35 }),
+    weight(c, o, t + 0.04, { f0: 150 * p, f1: 75, d: 0.1, v: 0.7 }),
+    tone(c, o, t + 0.05, { type: 'triangle', f: 520 * p, f1: 700 * p, a: 0.004, d: 0.08, v: 0.12 })),
+  // 버둥: a flurry of little fabric rustles + a squeaky rising boing
+  struggle: (c, o, t, p) => M(
+    scatter(t, 8, 0.32, (tt, k) => noise(c, o, tt, { bp: rand(1300, 2600) * p, q: 1.4, a: 0.002, d: 0.03, v: 0.32 * k })),
+    tone(c, o, t + 0.05, { f: 380 * p, fs: [[0.12, 760 * p], [0.26, 520 * p]], vib: [18, 30], a: 0.01, h: 0.06, d: 0.18, v: 0.13 })),
+  // 쾅 (메치기 · 내려찍기): body on the floor — deep thud, floor crack, a dusty rumble and a springy boing on top
+  slam: (c, o, t, p) => M(
+    crack(c, o, t, { bp: 1500 * p, q: 0.9, v: 0.9, d: 0.005 }),
+    weight(c, o, t, { f0: 140 * p, f1: 34, g: 0.12, d: 0.24, v: 1.25, sub: 42, subD: 0.32, subV: 1.0 }),
+    noise(c, o, t, { lp: 480 * p, a: 0.002, d: 0.32, v: 0.55 }),
+    noise(c, o, t + 0.02, { bp: 700 * p, q: 0.7, a: 0.004, d: 0.18, v: 0.3 }),
+    tone(c, o, t + 0.05, { f: 240 * p, fs: [[0.1, 380 * p], [0.32, 220 * p]], vib: [17, 34], a: 0.005, h: 0.06, d: 0.25, v: 0.14 })),
+  // 빙빙: a rising, swirling whoosh (the turns speed up)
+  spin: (c, o, t, p) => M(
+    noise(c, o, t, { bp: 500 * p, q: 2.2, ffs: [[1.2, 2200 * p]], a: 0.2, h: 0.8, d: 0.25, v: 0.3 }),
+    tone(c, o, t, { type: 'triangle', f: 180 * p, fs: [[1.2, 520 * p]], vib: [6, 30], a: 0.15, h: 0.85, d: 0.2, v: 0.07 })),
+  // 휙~ (빙빙 놓기): a big airy release with a falling tail
+  throwBig: (c, o, t, p) => M(
+    noise(c, o, t, { bp: 1800 * p, q: 1.2, ffs: [[0.12, 3200 * p], [0.45, 900 * p]], a: 0.01, h: 0.06, d: 0.38, v: 0.55 }),
+    tone(c, o, t + 0.05, { f: 1200 * p, fs: [[0.6, 380 * p]], vib: [7, 20], a: 0.02, h: 0.35, d: 0.15, v: 0.08 })),
+  // 벽꽝!: a hard knock on the wall + a wobbling plate "boing"
+  wallSlam: (c, o, t, p) => M(
+    crack(c, o, t, { hp: 1600, v: 1, d: 0.004 }),
+    weight(c, o, t, { f0: 190 * p, f1: 55, d: 0.16, v: 1.1, sub: 50, subD: 0.18, subV: 0.7 }),
+    noise(c, o, t, { lp: 900 * p, a: 0.001, d: 0.12, v: 0.5 }),
+    tone(c, o, t + 0.02, { f: 300 * p, fs: [[0.08, 460 * p], [0.4, 270 * p]], vib: [21, 40], a: 0.004, h: 0.08, d: 0.3, v: 0.16 })),
+  // 스트라이크!: wood-block pins clattering, then a bright two-note ding
+  strike: (c, o, t, p) => M(
+    scatter(t, 7, 0.4, (tt, k) => crack(c, o, tt, { bp: rand(1500, 3200) * p, q: 1.6, v: 0.6 * k, d: 0.004 })),
+    scatter(t, 5, 0.35, (tt, k) => tone(c, o, tt, { type: 'triangle', f: rand(520, 900) * p, f1: rand(380, 600) * p, a: 0.001, d: 0.07, v: 0.22 * k })),
+    bell(c, o, t + 0.42, 1568 * p, { d: 0.5, v: 0.14, ratios: [1, 2.4], amps: [1, 0.3] }),
+    bell(c, o, t + 0.54, 2093 * p, { d: 0.6, v: 0.14, ratios: [1, 2.4], amps: [1, 0.3] })),
   // the little soul puff rising (airy whoo) / sucked back in (fwip)
   soul: (c, o, t, p) => M(
     tone(c, o, t, { f: 480 * p, fs: [[0.45, 880 * p]], vib: [6, 22], a: 0.18, h: 0.25, d: 0.35, v: 0.12 }),
@@ -759,6 +797,7 @@ const LEVEL = {
   coin: 1.8, comboUp: 0.78, bigMoney: 0.78, bonus: 0.7, specialReady: 0.62,
   ko: 0.8, bonk: 1.6, soul: 2.5, soulBack: 2.5,
   block: 0.8, perfect: 0.62, windup: 1.4, hurt: 0.75, guardUp: 1.3,
+  grab: 1.0, struggle: 1.4, slam: 0.5, spin: 1.3, throwBig: 1.1, wallSlam: 0.55, strike: 0.9,
 };
 
 // sounds whose pitch must not be randomly jittered (musical / UI)
@@ -770,6 +809,7 @@ const DUCK = {
   hitWood: [4, 0.12], hitMetal: [4, 0.12], hitGlass: [4, 0.12], hitPlastic: [4, 0.12], hitSoft: [4, 0.12], hitPaper: [3, 0.1], hitCeramic: [4, 0.12], hitPlant: [3, 0.1],
   breakWood: [6, 0.15], breakGlass: [6, 0.15], breakMetal: [6, 0.18], breakPlastic: [5, 0.14], breakCeramic: [6, 0.15],
   flip: [6, 0.35, 0.3], crash: [9, 0.35], boom: [9, 0.4], farCrash: [4, 0.2], bigMoney: [3, 0.15], splash: [3, 0.15],
+  slam: [8, 0.3], wallSlam: [6, 0.2],
   special: (x) => { const L = clamp(x && Number.isFinite(x.at) ? x.at : 0.35, 0.1, 1.5); return [[4, L, 0], [14, 1.0, L]]; },
   ko: (x) => [[4, 0.2, clamp(x && Number.isFinite(x.at) ? x.at : 0.5, 0.2, 1.5)]], // dips under the thud
 };

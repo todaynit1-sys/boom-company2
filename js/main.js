@@ -13,6 +13,7 @@ import { NPC } from './npc.js';
 import { instanceFloor } from './inst.js';
 import { createToys, WEAPON, RIDE } from './toys.js';
 import { createFight } from './fight.js';
+import { createGrab } from './grab.js'; // 잡기 · 던지기 · 메치기 · 빙빙 · 내려찍기
 import { adQRFrame, adQROpen, adQRHooks } from './adqr.js';
 import * as DIFF from './diff.js'; // 난이도 (쉬움 · 보통 · 어려움): koRule, moneyMul, angryMul … (값은 diff.js)
 
@@ -41,6 +42,7 @@ const G = {
 };
 let toys = null; // js/toys.js — created once the game helpers below exist
 let fight = null; // js/fight.js — 반격 · 막기 · 기력 (created with toys)
+let grab = null; // js/grab.js — 사람 잡기 (E) → 던지기 / 메치기 / 빙빙 돌리기 / 내려찍기 (created after fight)
 const save = loadSave();
 // 저장 'ppg.save': { best: { rush, boss, free, story }, days, lv: { '1': { stars, best, clear }, … } }
 // 예전 저장(best · days 뿐)이나 망가진 값도 받아 준다: 모르는 칸은 기본값, 숫자는 숫자로
@@ -271,6 +273,7 @@ function unseat() {
   placePlayer();
 }
 function dropCarry() {
+  if (grab) grab.drop();
   if (P.carryNpc) { releaseNpc(false); return null; } // a KO'd coworker is put down, never dropped out of the world
   if (!P.carry) return null;
   const o = P.carry; if (o.parent) o.parent.remove(o);
@@ -549,7 +552,7 @@ function hudStory() {
 }
 function hudRampage(label = '피해 총액') {
   ui.hud(true);
-  ui.keys([{ k: 'WASD', t: '이동' }, { k: 'SPACE', t: '점프' }, { k: 'Z·클릭', t: '때리기' }, { k: 'X', t: '발차기' }, { k: 'C', t: '막기' }, { k: 'E', t: '엎기·집기' }, { k: 'Q', t: '필살기' }]);
+  ui.keys([{ k: 'WASD', t: '이동' }, { k: 'SPACE', t: '점프' }, { k: 'Z·클릭', t: '때리기' }, { k: 'X', t: '발차기' }, { k: 'C', t: '막기' }, { k: 'E', t: '엎기·집기·잡기' }, { k: 'Q', t: '필살기' }]);
   ui.money(G.money, label); ui.special(G.special);
 }
 function setStress(v, pulse = true) {
@@ -1668,9 +1671,16 @@ function pickTarget(range, includeNpc = true) {
   return best ? { kind, t: best } : null;
 }
 function aimAt(p) { P.yaw = Math.atan2(p.x - P.pos.x, p.z - P.pos.z); }
+// walking (keys / stick / bot) right now: 잡은 채로 이동 + 때리기 = 빙빙 돌려 던지기
+function isMoving() {
+  if (_bot && _bot.on) return _bot.move.lengthSq() > 0.09;
+  const [ix, iy] = moveInput();
+  return Math.hypot(ix, iy) > 0.3 || P.speed > 1.2;
+}
 function attack(kind) {
   if (P.attackT > 0 || P.seated || G.busy || !P.controls && G.rampage === false) return;
   if (!fight.canAttack()) return; // guarding (arms up) / flat on the floor
+  if (grab.holding()) { grab.attack(kind, isMoving()); return; } // 잡은 채로: 던지기 / 메치기 / (이동하며) 빙빙 돌리기
   if (G.canDamage && toys.attack(kind)) return; // riding (forklift fork) or swinging a held weapon
   if (P.held) { throwHeld(); return; }
   if (P.carryNpc) { if (G.canDamage) releaseNpc(true); return; }
@@ -1718,6 +1728,8 @@ function resolveHit(kind) {
 const PERSON_HIT = {
   punch: [0.55, 1], kick: [1.25, 2], weapon: [0.8, 1], special: [1.5, 3], thrown: [0.9, 1], ram: [1.1, 2],
   domino: [0.8, 1], blast: [1.2, 2], shout: [0.35, 1], spray: [0.3, 1], knock: [1.0, 1],
+  // 잡기 기술 (grab.js 가 power / dmg 를 직접 넘김 — 여기 값은 기본): 던지기 · 빙빙 · 메치기 · 내려찍기
+  grabThrow: [1.55, 2], swing: [2.15, 2], suplex: [0.8, 3], slam: [0.85, 3],
 };
 // KO pay: a coworker ≈ a mid-size prop (치료비), the boss / CEO a jackpot (위자료); a repeat KO of the same person pays ¼
 const KO_PAY = { worker: 20000, guard: 40000, exec: 40000, boss: 120000, ceo: 120000, mid: 60000 };
@@ -2034,6 +2046,7 @@ function throwAim(o, f) {
 }
 function special() {
   if (!G.canDamage || P.seated || !fight.canAttack()) return;
+  if (grab.holding()) { if (G.special < 1) return; grab.drop(); } // 필살기는 잡은 사람을 놓고 (그 사람도 날아간다)
   if (toys.special()) return; // megaphone: Q shouts
   if (G.special < 1) return;
   G.special = 0; G.specialReadyShown = false; ui.special(0);
@@ -2085,9 +2098,10 @@ function rampageCandidate() {
   if (tc && tc.id === 'ride-off') return tc;
   const fc = floorHook(G.S, 'candidate');
   if (fc) return fc;
-  if (P.held || P.carryNpc) return null;
+  if (P.held || P.carryNpc || grab.holding()) return null;
   const S = G.S, f = facing();
   const koc = koCandidate(f); // a KO'd body in reach: 들기 (scored against the toys / desks / pick-ups below)
+  const gc = grab.candidate(f); // a person standing in reach: 잡기 (wins unless a prop / toy is clearly closer)
   let best = null, bs = 1e9, desk = null, bsD = 1e9, pick = null, bsP = 1e9;
   for (const r of S.phys.records) {
     if (r.removed || r.held || r.fixed || r.riding || r.out) continue;
@@ -2106,6 +2120,7 @@ function rampageCandidate() {
     if (isDesk && s < bsD) { bsD = s; desk = r; }
     if (!isDesk && s < bsP) { bsP = s; pick = r; }
   }
+  if (gc && !(best && bs < gc.score - 0.3) && !(tc && tc.score < gc.score - 0.3) && !(koc && koc.score < gc.score)) return gc;
   if (koc && koc.score < bs && (!tc || koc.score < tc.score)) return koc;
   if (tc && tc.score < bs) return tc;
   if (!best) return null;
@@ -2402,9 +2417,9 @@ function updatePlayer(dt) {
   if (!P.controls || G.busy) { mx = 0; mz = 0; }
   // 막기 (hold C / L / Shift / the 막기 button): arms up, slow walk, no swings; flat on the floor: no moving at all
   const guardWant = IN.guard || IN.guardTouch || !!(_bot && _bot.on && _bot.guard);
-  const canGuard = P.controls && !G.busy && !toys.riding() && !P.carry && !(P.held && P.heldBoth) && G.mode !== 'title' && G.scene !== 'bill';
+  const canGuard = P.controls && !G.busy && !toys.riding() && !P.carry && !(P.held && P.heldBoth) && !grab.holding() && G.mode !== 'title' && G.scene !== 'bill';
   fight.setGuard(guardWant, canGuard);
-  const ms = fight.moveScale(); mx *= ms; mz *= ms;
+  const ms = fight.moveScale() * grab.speedMul(); mx *= ms; mz *= ms; // (잡은 채로는 느리게 끌고, 메치는 · 돌리는 중엔 제자리)
   // the rampage ended in the lobby / outside: walk home (퇴근!) under the final banner
   if (G.homeWalk && !G.busy) { mx = G.homeWalk.x * 0.5; mz = G.homeWalk.z * 0.5; }
   // just arrived by elevator: walk out of the car on your own; any move input after a moment takes over
@@ -2437,7 +2452,7 @@ function updatePlayer(dt) {
   // collisions: static + heavy props + people
   collideCircle(P.pos, P.r, S.lists, P.y);
   for (const n of S.npcs) {
-    if (n.gone || n.state === 'air' || n.state === 'carried') continue;
+    if (n.gone || n.state === 'air' || n.state === 'carried' || n.state === 'grabbed') continue;
     const dx = P.pos.x - n.pos.x, dz = P.pos.z - n.pos.z, d = Math.hypot(dx, dz), m = P.r + n.r;
     if (d >= m || d <= 1e-4) continue;
     // someone lying on the floor gets shoved along (feet end) instead of blocking you
@@ -2458,7 +2473,8 @@ function updatePlayer(dt) {
   // jump / gravity
   if (IN.jumpQ > 0) {
     IN.jumpQ = 0;
-    if (P.onGround && P.controls && !G.busy && !P.carry && !fight.playerDown()) { P.vy = 6.0; P.onGround = false; c.playOnce('jump'); sfx('jump', { vol: 0.45 }); }
+    if (grab.holding()) { if (P.controls && !G.busy && !fight.playerDown()) grab.jump(); } // 잡은 채로 점프 = 내려찍기
+    else if (P.onGround && P.controls && !G.busy && !P.carry && !fight.playerDown()) { P.vy = 6.0; P.onGround = false; c.playOnce('jump'); sfx('jump', { vol: 0.45 }); }
   }
   if (G.thrust > 0) { P.onGround = false; P.vy = Math.min(Math.max(P.vy, G.thrustMax), P.vy + G.thrust * dt); }
   // raised walkable floors (ctx.ground): only floors that declare them; others keep y = 0 (and their own hooks)
@@ -2479,6 +2495,8 @@ function updatePlayer(dt) {
   else anim = G.scene === 'bill' && G.money > 0 ? 'cheer' : P.rage ? 'rageIdle' : 'idle';
   const fa = fight.playerAnim(); // guard / flat out / getting up
   if (fa && !(fa === 'guard' && (P.carry || (P.held && P.heldBoth)))) anim = fa;
+  const ga = grab.playerAnim(); // 잡기 · 빙빙 · 들어 올리기
+  if (ga && fa !== 'ko' && fa !== 'groggy') anim = ga;
   if (c.anim !== anim) c.setAnim(anim);
   c.update(dt, P.speed);
   // footsteps
@@ -2552,7 +2570,8 @@ function updateInteract(dt) {
       if (G.tapArm && cand.onTap && G.holdT > 0 && G.holdT < cand.hold) { G.tapArm = false; G.holdT = 0; try { cand.onTap(); } catch (e) { report(e); } G.focus = null; }
       G.holdT = 0; G.tapArm = false;
     }
-  } else if ((P.held || P.carryNpc) && press && !G.needRelease) { G.needRelease = !(_bot && _bot.on); if (P.carryNpc) releaseNpc(true); else throwHeld(); }
+  } else if (grab.holding() && press && !G.needRelease) { G.needRelease = !(_bot && _bot.on); grab.release(); } // E 한 번 더 = 놓기
+  else if ((P.held || P.carryNpc) && press && !G.needRelease) { G.needRelease = !(_bot && _bot.on); if (P.carryNpc) releaseNpc(true); else throwHeld(); }
   if (_bot && _bot.on && _bot.interact && cand && cand.hold === 0) _bot.interact = false;
 }
 function fire(c) { try { c.onDone(); } catch (e) { report(e); } floorHook(G.S, 'onInteract', c); G.focus = null; }
@@ -2593,6 +2612,7 @@ function tick(dt) {
   updatePlayer(gdt > 0 ? gdt : rdt * 0.06);
   checkPortals();
   updateInteract(rdt);
+  try { grab.update(gdt, rdt); } catch (e) { report(e); } // the held person follows the hands; thrown people smash / bowl / slam
   // physics
   S.phys.step(gdt);
   flushImpacts();
@@ -2689,12 +2709,19 @@ function frameUI() {
     if (s) ui.prompt({ key: TOUCH ? '행동' : 'E', text: f.text, x: s.x - 70, y: s.y, hold: f.hold > 0 ? G.holdT / f.hold : 0 });
     else ui.prompt(null);
     gfx.highlight(f.obj, G.rtime);
+  } else if (grab.holding() && G.mode !== 'title' && G.scene !== 'bill') {
+    // 잡은 채로: "Z 던지기 · X 메치기 · SPACE 내려찍기 · E 놓기" (폰은 버튼 이름이 바뀐다)
+    const h = grab.hint(), s = h && toScreen(V(P.pos.x, P.y + 2.15, P.pos.z));
+    if (s) ui.prompt({ key: h.key, text: h.text, x: s.x + 60, y: s.y, hold: 0 }); else ui.prompt(null);
+    gfx.highlight(null, 0);
   } else if (P.held && G.mode !== 'title' && G.scene !== 'bill') {
     const s = toScreen(V(P.pos.x, 1.9, P.pos.z));
     const wt = toys.heldText();
     if (s) ui.prompt(wt ? { key: TOUCH ? '때리기' : '클릭', text: wt + (TOUCH ? '' : ' · E 던지기'), x: s.x + 90, y: s.y, hold: 0 } : { key: TOUCH ? '때리기' : '클릭', text: '던지기', x: s.x + 80, y: s.y, hold: 0 }); else ui.prompt(null);
     gfx.highlight(null, 0);
   } else { ui.prompt(null); gfx.highlight(null, 0); }
+  // 폰 버튼 이름: 잡은 채로는 던지기(돌리기) · 메치기 · 놓기 · 내려찍기, 아니면 원래대로
+  ui.touchLabels(G.mode !== 'title' && G.scene !== 'bill' ? grab.labels() : null);
   // 협찬 광고판 앞: 오른쪽 위 QR 카드
   adQRFrame(S, P, camera, !!S && G.mode !== 'title' && G.scene !== 'bill' && !G.paused);
   // bubbles
@@ -3046,7 +3073,7 @@ fight = createFight({
   onPlayerKo() { if (G.rampage) watchKo(); },
   breakCombo() { G.combo = 0; G.comboT = 0; ui.combo(0); },
   // a blow lands: get off the chair / cart, put the carried coworker down (held props stay in hand)
-  onPlayerHit() { if (toys.riding()) toys.dismount(); if (P.carryNpc) releaseNpc(false); P.attackT = Math.max(P.attackT, 0.25); },
+  onPlayerHit() { if (toys.riding()) toys.dismount(); if (P.carryNpc) releaseNpc(false); if (grab) grab.drop(); P.attackT = Math.max(P.attackT, 0.25); },
   // a perfect-guarded slipper flies back and bonks the boss
   hitNpc: (n, dir) => hitPerson(n, dir, 'thrown', { power: 0.7, dmg: 1 }),
   // walls / pillars / big fixtures at (x, z) up to height y (slipper flight, line of sight)
@@ -3057,6 +3084,10 @@ fight = createFight({
     for (const r of S.staticRects) if ((r.y1 == null || r.y1 > y) && pointInRect(r, x, z, 0.05)) return true;
     return false;
   },
+});
+grab = createGrab({
+  G, P, fx, sfx, ui, TOUCH, fight, toys, report, vibrate, isCalm, shake, hitStop, camKick, fovPunch, slowMo, bumpCombo, count, emit,
+  hitPerson, hitRec, addMoney, addItem, npcCtx, keepNpcIn, alarmAt, placePlayer, isMoving, flippable,
 });
 const GAME = {
   get G() { return G; }, get P() { return P; }, get S() { return G.S; }, get F() { return G.S && G.S.F; },
@@ -3160,6 +3191,14 @@ if (DEBUG) {
       hitPlayer(q) { const n = q != null ? __ppg._n(q) : null; const d = n ? V(P.pos.x - n.pos.x, 0, P.pos.z - n.pos.z).normalize() : V(-Math.sin(P.yaw), 0, -Math.cos(P.yaw)); return fight.hitPlayer(n, d, 'melee'); },
       resetMax() { fight.resetMaxAttackers(); return true; },
       tune: () => ({ TUNE: fight.TUNE, RANK: fight.RANK }),
+    },
+    // ---- 잡기 (tests): state(), grab(q) = 바로 잡기 (규칙 그대로: 보스는 열렸을 때만), canGrab(q), drop()
+    grab: {
+      get api() { return grab; },
+      state: () => grab.state(),
+      grab(q) { const n = __ppg._n(q); return grab.grab(n); },
+      canGrab(q) { return grab.canGrab(__ppg._n(q)); },
+      drop() { grab.drop(); return true; },
     },
     _n(q) { const L = G.S ? G.S.npcs : []; return typeof q === 'number' ? L[q] : L.find((x) => x.id === q) || L.find((x) => x.fighter && x.fighter.rank === q) || L.find((x) => x.role === q); },
     // ---- floors / toys helpers (debug + tests)

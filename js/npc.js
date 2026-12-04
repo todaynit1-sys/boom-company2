@@ -83,7 +83,8 @@ export class NPC {
   get isKo() { return this.state === 'ko' || this.state === 'carried' || this.state === 'wake' || ((this.state === 'air' || this.state === 'slide') && (this.limp || this.koAfter)); }
   get lying() { return this.state === 'ko' || this.state === 'down' || this.state === 'slide' || this.state === 'carried'; }
   // punches / kicks / thrown things can reach them (KO'd bodies too: they get nudged about)
-  get targetable() { return !this.gone && this.state !== 'carried' && !(this.state === 'air' && this.t < 0.15); }
+  // (held in a grab: only the grab itself moves them — see grab.js)
+  get targetable() { return !this.gone && this.state !== 'carried' && this.state !== 'grabbed' && !(this.state === 'air' && this.t < 0.15); }
   place() {
     const g = this.char.group;
     g.position.set(this.pos.x, this.y + (this.seated ? this.sitY : 0), this.pos.z);
@@ -124,7 +125,7 @@ export class NPC {
   }
   // panic reaction (rampage)
   alarm(ctx, from) {
-    if (this.gone || this.role === 'walker') return;
+    if (this.gone || this.role === 'walker' || this.state === 'grabbed') return;
     if (this.state === 'air' || this.state === 'down' || this.state === 'shock' || this.state === 'slide' || this.state === 'stumble' || this.state === 'dizzy' || this.isKo) return;
     // a fighter doesn't run: squares up where they stand
     if (this.fights(ctx)) { if (!this.fighting) this.engage(ctx, true); return; }
@@ -143,7 +144,7 @@ export class NPC {
   }
   // a colleague just went 깨꼬닥 nearby: gasp + shocked face for a beat (then they carry on panicking)
   witness(ctx, from) {
-    if (this.gone || this.role === 'walker' || this.isKo || this.state === 'air' || this.state === 'slide') return false;
+    if (this.gone || this.role === 'walker' || this.isKo || this.state === 'air' || this.state === 'slide' || this.state === 'grabbed') return false;
     this.char.setFace('shock'); this.faceT = 1.1;
     if (!this.panicked) this.alarm(ctx, from);
     return true;
@@ -183,7 +184,7 @@ export class NPC {
   // a hit: returns 0 (no effect), 1 (hit), 2 (this hit knocked them out), 3 (a KO'd body nudged / kicked about)
   // kind tunes the reaction: 'shout' covers ears and stumbles, 'spray' slips them off their feet, 'trip' is a fall
   hit(ctx, dir, power = 1, dmg = 1, kind = 'punch') {
-    if (this.gone || this.state === 'carried' || this.role === 'walker') return 0;
+    if (this.gone || this.state === 'carried' || this.state === 'grabbed' || this.role === 'walker') return 0;
     if (this.state === 'air' && this.t < 0.15) return 0; // already flying from this very blow
     this.char.lookAt(null);
     this.path = null; this.onArrive = null;
@@ -447,6 +448,7 @@ export class NPC {
         break;
       }
       case 'carried': break;
+      case 'grabbed': break; // held by the player (grab.js places them every tick)
       case 'script': break;
       case 'stroll': {
         sp = this.spec.speed || 1.2;

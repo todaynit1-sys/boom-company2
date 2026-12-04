@@ -526,6 +526,38 @@ const POSE = {
     o[LSX] = o[RSX] = -0.6; o[LEX] = o[REX] = -0.2; o[LSZ] = o[RSZ] = 0.2; o[LSY] = o[RSY] = 0.15;
     footFlat(o);
   },
+  // ---- 잡기 set (grab.js)
+  // the player holding someone by the collar: both arms forward at chest height, leaning in (walks while dragging)
+  grab(o, t, ph, sp) {
+    pBase(o, t, ph, sp);
+    const tr = sin(t * 31) * 0.03;
+    o[LSX] = -1.38 + tr; o[RSX] = -1.38 - tr; o[LEX] = o[REX] = -0.62; o[LSY] = o[RSY] = 0.42; o[LSZ] = o[RSZ] = 0.1;
+    o[SPX] = max(o[SPX], 0.12) + tr; o[SPY] *= 0.3; o[HX] = 0.08;
+    if (sp < 0.15) { o[LKX] = o[RKX] = 0.22; o[LHX] = o[RHX] = -0.12; o[LHZ] = o[RHZ] = 0.12; o[BY] = -0.02; footFlat(o); }
+  },
+  // held up by the collar: arms flailing, legs pedalling in the air, head wobbling
+  grabbed(o, t) {
+    zero(o);
+    const a = sin(t * 13), b = sin(t * 15.5);
+    o[LSX] = -1.7 + a * 0.75; o[RSX] = -1.7 - a * 0.75; o[LSZ] = o[RSZ] = 0.55; o[LEX] = o[REX] = -0.75 + b * 0.25;
+    o[LHX] = -0.35 + b * 0.55; o[RHX] = -0.35 - b * 0.55; o[LKX] = 0.55 + abs(b) * 0.45; o[RKX] = 0.55 + abs(a) * 0.45;
+    o[LFX] = o[RFX] = 0.35; o[LHZ] = o[RHZ] = 0.08;
+    o[SPX] = -0.18; o[HX] = -0.12 + sin(t * 7) * 0.08; o[HZ] = sin(t * 9) * 0.22; o[BRZ] = a * 0.05;
+  },
+  // 빙빙 돌려 던지기: braced wide, leaning back, arms straight out holding the ankles
+  giantSwing(o, t) {
+    zero(o);
+    o[SPX] = -0.32; o[BRX] = -0.12; o[HX] = -0.1; o[HY] = 0.25;
+    o[LSX] = o[RSX] = -1.45; o[LEX] = o[REX] = -0.08; o[LSY] = o[RSY] = 0.36; o[LSZ] = o[RSZ] = 0.06;
+    o[LHZ] = o[RHZ] = 0.32; o[LKX] = o[RKX] = 0.42; o[LHX] = o[RHX] = -0.25; o[BY] = -0.06;
+    footFlat(o);
+  },
+  // 내려찍기: the body held flat overhead, arms straight up
+  liftOver(o, t, ph, sp) {
+    pBase(o, t, ph, sp);
+    o[LSX] = o[RSX] = -2.95; o[LEX] = o[REX] = -0.35; o[LSZ] = o[RSZ] = 0.28; o[LSY] = o[RSY] = 0;
+    o[SPX] = -0.08; o[SPY] = 0; o[HX] = -0.25;
+  },
   // the hiding boss peeks round the pillar
   peek(o, t) {
     pIdle(o, t);
@@ -586,6 +618,16 @@ const K = {
   xL: [0, 0, 0.2, 0.6, 0.5, 0.2, 0.64, 0.3, 0.72, 0.7, 0.9, 0],
   xP: [0, 0, 0.2, 0.3, 0.5, 0, 0.72, 0.45, 0.9, 0],
   xS: [0, 0, 0.55, 0, 0.62, -2.7, 0.72, -0.35, 0.9, 0],
+  // 던지기 (heave): arms cocked low, then swung up and out
+  hS: [0, -1.3, 0.12, -0.35, 0.26, -2.3, 0.4, -1.9, 0.55, -1.4],
+  hE: [0, -0.7, 0.12, -0.9, 0.26, -0.1, 0.55, -0.4],
+  hP: [0, 0.12, 0.12, -0.18, 0.26, 0.42, 0.55, 0.15],
+  hK: [0, 0.2, 0.12, 0.55, 0.26, 0.15, 0.55, 0.2],
+  // 메치기 (suplex): arms overhead and back, a big back-arch, knees bending into the slam
+  uS: [0, -1.4, 0.16, -2.5, 0.4, -3.05, 0.6, -2.4],
+  uP: [0, 0.1, 0.16, -0.2, 0.4, -0.7, 0.6, -0.25],
+  uK: [0, 0.25, 0.16, 0.45, 0.4, 0.8, 0.6, 0.35],
+  uB: [0, -0.02, 0.16, -0.04, 0.4, -0.13, 0.6, -0.05],
 };
 const SHOT = {
   punch: { dur: 0.38, inT: 0.04, outT: 0.1, fn(o, t) {
@@ -632,6 +674,17 @@ const SHOT = {
     o[BY] = kf(t, K.xB); o[SQ] = kf(t, K.xQ); o[RHX] = kf(t, K.xH) - kf(t, K.xK) * 0.4; o[RKX] = kf(t, K.xK);
     o[LKX] = kf(t, K.xL); o[LHX] = -o[LKX] * 0.5; o[LHZ] = o[RHZ] = 0.18; o[SPX] = kf(t, K.xP); o[SPY] = 0; o[HX] = -0.1;
     o[LFX] = -(o[LHX] + o[LKX]) * 0.7;
+  } },
+  heave: { dur: 0.55, inT: 0.03, outT: 0.12, fn(o, t) {
+    o[LSX] = o[RSX] = kf(t, K.hS); o[LEX] = o[REX] = kf(t, K.hE); o[LSY] = o[RSY] = 0.32; o[LSZ] = o[RSZ] = 0.12;
+    o[SPX] = kf(t, K.hP); o[SPY] = 0; o[LKX] = o[RKX] = kf(t, K.hK); o[LHX] = o[RHX] = -o[LKX] * 0.5; o[LHZ] = o[RHZ] = 0.16;
+    footFlat(o);
+  } },
+  suplex: { dur: 0.6, inT: 0.04, outT: 0.12, fn(o, t) {
+    o[LSX] = o[RSX] = kf(t, K.uS); o[LEX] = o[REX] = -0.3; o[LSY] = o[RSY] = 0.22; o[LSZ] = o[RSZ] = 0.15;
+    o[SPX] = kf(t, K.uP); o[SPY] = 0; o[HX] = -0.25; o[BY] = kf(t, K.uB);
+    o[LKX] = o[RKX] = kf(t, K.uK); o[LHX] = o[RHX] = -o[LKX] * 0.5; o[LHZ] = o[RHZ] = 0.2;
+    footFlat(o);
   } },
 };
 

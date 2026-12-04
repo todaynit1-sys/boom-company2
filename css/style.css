@@ -283,6 +283,9 @@ button:focus-visible { outline: 3px solid var(--yel); outline-offset: 2px; }
 .t-special.ready { border-color: #fff3b0; box-shadow: 0 0 1.1rem rgba(255, 210, 63, .9); animation: ready 1s ease-in-out infinite; }
 .t-special.ready::after { background: radial-gradient(circle at 50% 35%, #ffe680, #ffb21f); }
 .t-special.ready span { color: #2b1300; text-shadow: none; }
+/* 사람을 잡은 동안: 버튼 이름이 던지기 · 메치기 · 놓기 · 내려찍기로 바뀌고 테두리가 노랗게 (ui.touchLabels) */
+.tbtn.alt { border-color: #ffe680; box-shadow: 0 0 .7rem rgba(255, 214, 90, .75); letter-spacing: -.04em; }
+.t-jump.alt, .t-kick.alt { font-size: .9rem; }
 
 /* 터치일 때 HUD 조정 */
 .touch #keys { display: none; }
@@ -466,6 +469,7 @@ button.mbtn:active { transform: scale(.98); }
 .p-keys { list-style: none; margin: 18px 0 0; padding: 14px 0 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; font-size: 13px; font-weight: 700; color: var(--muted); }
 .p-keys li { display: flex; align-items: center; gap: 7px; }
 .p-keys .kc { font-size: 11px; flex: none; }
+.p-keys li.wide { grid-column: 1 / -1; }
 
 /* ---------- 청구서 ---------- */
 #bill { z-index: 60; background: rgba(10, 12, 20, .7); }
