@@ -362,14 +362,14 @@ function openLevels(show, d) {
   if (nx && nx.scrollIntoView) { try { nx.scrollIntoView({ block: 'nearest' }); } catch (e) { /* 무시 */ } }
 }
 function helpHTML() {
-  if (isTouch) return '왼쪽 아래를 끌어 걷고, 오른쪽 화면을 끌어 둘러봐요. 오른쪽 버튼으로 때리고 집고 뛰어요. 사람 앞에서 행동 = 잡기!';
+  if (isTouch) return '왼쪽 아래를 끌어 걷고, 오른쪽 화면을 끌어 둘러봐요. 오른쪽 버튼으로 때리고 집고 뛰어요. 사람 앞에서 행동 = 잡기, 잡은 채로 돌리기 = 빙빙!';
   const k = (t, s) => `<span class="hi"><span class="kc"><b>${t}</b></span>${s}</span>`;
-  return [k('WASD', '이동'), '<span class="hi">마우스 시점</span>', k('E', '행동·잡기'), k('Z', '·좌클릭 때리기'), k('X', '발차기'), k('C', '막기'), k('Q', '필살기'), k('ESC', '멈춤')].join(' · ');
+  return [k('WASD', '이동'), '<span class="hi">마우스 시점</span>', k('E', '행동·잡기'), k('Z', '·좌클릭 때리기 (잡은 채로 꾹 = 빙빙)'), k('X', '발차기'), k('C', '막기'), k('Q', '필살기'), k('ESC', '멈춤')].join(' · ');
 }
-const PAUSE_KEYS_DESK = [['WASD', '이동'], ['마우스', '시점'], ['SPACE', '점프'], ['좌클릭/Z/J', '때리기'], ['우클릭/X/K', '발차기'], ['C/L/Shift', '막기(꾹)'], ['E', '행동(집기·엎기·사람 잡기)'],
-  ['잡은 채로', 'Z 던지기 · 이동+Z 빙빙 돌리기 · X 메치기 · SPACE 내려찍기 · E 놓기'], ['Q', '필살기'], ['ESC/P', '멈춤']];
-const PAUSE_KEYS_TOUCH = [['왼쪽 아래', '끌어서 이동'], ['오른쪽 화면', '끌어서 시점'], ['때리기', '때리기'], ['막기', '꾹 눌러 막기'], ['행동', '집기·엎기·사람 잡기'],
-  ['잡은 채로', '던지기(움직이며 = 빙빙) · 메치기 · 내려찍기 · 놓기'], ['점프', '점프'], ['필살기', '게이지가 차면']];
+const PAUSE_KEYS_DESK = [['WASD', '이동'], ['마우스', '시점'], ['SPACE', '점프'], ['좌클릭/Z/J', '때리기'], ['우클릭/X/K', '발차기'], ['C/L/Shift', '막기(꾹)'], ['E', '행동(집기·엎기·사람 잡기 — 쓰러진 사람도)'],
+  ['잡은 채로', 'Z 던지기 · Z 꾹 돌리기 · X 메치기 · SPACE 내려찍기 · E 놓기'], ['Q', '필살기'], ['ESC/P', '멈춤']];
+const PAUSE_KEYS_TOUCH = [['왼쪽 아래', '끌어서 이동'], ['오른쪽 화면', '끌어서 시점'], ['때리기', '때리기'], ['막기', '꾹 눌러 막기'], ['행동', '집기·엎기·사람 잡기 (쓰러진 사람도)'],
+  ['잡은 채로', '던지기 · 돌리기(막기 자리) · 메치기 · 내려찍기 · 놓기'], ['점프', '점프'], ['필살기', '게이지가 차면']];
 function syncNames() {
   const sub = E['t-names-sub'];
   if (sub) {
@@ -679,7 +679,7 @@ export const ui = {
     drawSpecial();
   },
 
-  // 터치 버튼 이름 바꾸기 ({ attack, kick, interact, jump } — 사람을 잡은 동안 던지기 · 메치기 · 놓기 · 내려찍기),
+  // 터치 버튼 이름 바꾸기 ({ attack, kick, interact, jump, guard } — 사람을 잡은 동안 던지기 · 메치기 · 놓기 · 내려찍기 · 돌리기),
   // null 이면 원래 이름으로. 같은 값이면 아무것도 안 한다 (매 프레임 불러도 됨)
   touchLabels(map) {
     const key = map ? JSON.stringify(map) : '';

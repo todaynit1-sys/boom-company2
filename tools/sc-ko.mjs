@@ -221,16 +221,16 @@ export default async ({ ev, shot, log, sleep, send, step }) => {
       let r = await inside();
       log('kicked at the window', JSON.stringify(r));
       expect(r.n.ko && r.d < 0, `KO'd body stays inside the out-zone (d ${r.d.toFixed(2)})`);
-      // carry (E) and fling (E) it at the window
+      // grab (E 잡기 — the old 들기 is now the grab) and throw (Z) it at the window
       await ev(`(() => { const n = __ppg.G.S.npcs[${i}]; n.anchors(); __ppg.tp(n.chest.x - ${Z.axis === 'z' ? 0 : Z.side} * 0.8, n.chest.z - ${Z.axis === 'z' ? Z.side : 0} * 0.8); __ppg.yaw(${Z.axis === 'z' ? (Z.side > 0 ? 0 : Math.PI) : (Z.side > 0 ? Math.PI / 2 : -Math.PI / 2)}); })()`);
       await step(3);
       const foc = (await ev('__ppg.state()')).focus;
       await I.tap('KeyE'); await step(10);
-      const carry = (await ev('__ppg.state()')).player.carry;
+      const gs = await ev('__ppg.grab.state()');
       await shot('ko-g-carry');
-      log('carry', foc, carry);
-      expect(foc === '들기' && carry === 'person', `E 들기 picks up the KO'd body (${foc}, ${carry})`);
-      await I.tap('KeyE'); await stepW(90, 15);
+      log('grab', foc, JSON.stringify({ holding: gs.holding, ko: gs.ko }));
+      expect(foc === '잡기' && gs.holding && gs.ko, `E 잡기 picks up the KO'd body (${foc}, ${gs.holding}, ${gs.ko})`);
+      await I.tap('KeyZ'); await stepW(90, 15);
       r = await inside();
       log('thrown at the window', JSON.stringify(r));
       expect(r.n.ko && r.d < 0 && r.n.inScene && r.n.visible, `thrown body stays inside (d ${r.d.toFixed(2)}, ${r.n.state})`);

@@ -116,7 +116,7 @@ audio.setEnabled({ sfx: !!ui.settings.sfx, bgm: !!ui.settings.bgm });
 
 // ================================================================ input
 const keys = new Set();
-const IN = { guard: false, guardTouch: false, attack: false, kick: false, interact: false, interactQ: 0, jumpQ: 0, specialQ: 0, attackQ: 0, kickQ: 0, lookDX: 0, lookDY: 0, drag: false, lastX: 0, lastY: 0, locked: false, wantLock: false, releasing: false, lockLostAt: -1e9 };
+const IN = { guard: false, guardTouch: false, attack: false, kick: false, interact: false, interactQ: 0, jumpQ: 0, specialQ: 0, attackQ: 0, kickQ: 0, swingQ: 0, lookDX: 0, lookDY: 0, drag: false, lastX: 0, lastY: 0, locked: false, wantLock: false, releasing: false, lockLostAt: -1e9 };
 const GAME_KEYS = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'KeyE', 'KeyJ', 'KeyK', 'KeyQ', 'KeyF', 'KeyZ', 'KeyX', 'KeyC', 'KeyL', 'ShiftLeft', 'ShiftRight']);
 const GUARD_KEYS = ['KeyC', 'KeyL', 'ShiftLeft', 'ShiftRight'];
 const guardKeyDown = () => GUARD_KEYS.some((k) => keys.has(k));
@@ -160,7 +160,7 @@ addEventListener('keyup', (e) => {
   if (c === 'KeyK' || c === 'KeyX') IN.kick = keys.has('KeyK') || keys.has('KeyX');
   if (c === 'KeyE') { IN.interact = false; G.needRelease = false; }
 });
-function clearInput() { keys.clear(); IN.attack = IN.kick = IN.interact = IN.guard = IN.guardTouch = false; IN.drag = false; IN.attackQ = IN.kickQ = IN.jumpQ = IN.specialQ = IN.interactQ = 0; G.needRelease = false; }
+function clearInput() { keys.clear(); IN.attack = IN.kick = IN.interact = IN.guard = IN.guardTouch = false; IN.drag = false; IN.attackQ = IN.kickQ = IN.jumpQ = IN.specialQ = IN.interactQ = IN.swingQ = 0; G.needRelease = false; }
 addEventListener('blur', clearInput);
 // tab hidden: drop held keys (their keyup never arrives) and pause a running game
 document.addEventListener('visibilitychange', () => { if (document.hidden) { clearInput(); if (playing() && !G.manual) togglePause(true); } });
@@ -206,7 +206,11 @@ function onAction(name, down) {
   else if (name === 'kick') { IN.kick = down; if (down) IN.kickQ++; }
   else if (name === 'jump') { if (down) IN.jumpQ++; }
   else if (name === 'special') { if (down) IN.specialQ++; }
-  else if (name === 'guard') IN.guardTouch = !!down;
+  else if (name === 'guard') {
+    // holding someone: the 막기 button reads 돌리기 (no blocking with a person in your hands) = 빙빙 돌려 던지기
+    if (down && grab && grab.holding()) { IN.swingQ++; return; }
+    IN.guardTouch = !!down;
+  }
 }
 function moveInput() {
   let x = 0, y = 0;
@@ -273,8 +277,7 @@ function unseat() {
   placePlayer();
 }
 function dropCarry() {
-  if (grab) grab.drop();
-  if (P.carryNpc) { releaseNpc(false); return null; } // a KO'd coworker is put down, never dropped out of the world
+  if (grab) grab.drop(); // (a held person — knocked out or not — is put down, never dropped out of the world)
   if (!P.carry) return null;
   const o = P.carry; if (o.parent) o.parent.remove(o);
   P.carry = null; P.carryKind = null;
@@ -1034,7 +1037,7 @@ async function transition(info, setup, ms = 2100) {
 }
 function npcByRole(S, role) { return S.npcs.find((n) => n.role === role); }
 function resetNpc(n, pos, yaw, anim, face) {
-  if (n === P.carryNpc) releaseNpc(false);
+  if (grab && grab.held() === n) grab.drop();
   if (n._glasses) { fx.untoss(n._glasses); n._glasses = null; }
   n.resetKo();
   n.gone = false; n.group.visible = true; n.panicked = false; n.path = null; n.onArrive = null;
@@ -1680,10 +1683,11 @@ function isMoving() {
 function attack(kind) {
   if (P.attackT > 0 || P.seated || G.busy || !P.controls && G.rampage === false) return;
   if (!fight.canAttack()) return; // guarding (arms up) / flat on the floor
-  if (grab.holding()) { grab.attack(kind, isMoving()); return; } // 잡은 채로: 던지기 / 메치기 / (이동하며) 빙빙 돌리기
+  // 잡은 채로: Z 톡 = 던지기 · Z 꾹 / 이동하며 Z / 돌리기 버튼('swing') = 빙빙 돌리기 · X = 메치기
+  if (grab.holding()) { grab.attack(kind, isMoving()); return; }
+  if (kind === 'swing') return; // (돌리기 button with nobody in hand: nothing)
   if (G.canDamage && toys.attack(kind)) return; // riding (forklift fork) or swinging a held weapon
   if (P.held) { throwHeld(); return; }
-  if (P.carryNpc) { if (G.canDamage) releaseNpc(true); return; }
   if (P.carry) return;
   if (!G.canDamage) {
     // story: a frustrated air punch, no damage
@@ -1889,49 +1893,7 @@ function updateDomino() {
     }
   }
 }
-// E 들기 on a KO'd body: carry it like a log, click / E to fling it (it stays out cold; walls + out-zones stop it)
-function koCandidate(f) {
-  let best = null, bs = 1e9;
-  for (const n of G.S.npcs) {
-    if (n.gone || n.state !== 'ko') continue;
-    n.anchors();
-    const cx = n.chest.x, cz = n.chest.z, dx = cx - P.pos.x, dz = cz - P.pos.z, d = Math.hypot(dx, dz);
-    if (d > 1.5) continue;
-    const a = d > 0.01 ? Math.acos(clamp((dx * f.x + dz * f.z) / d, -1, 1)) : 0;
-    if (a > 1.2 && d > 0.6) continue;
-    const s = d + a * 0.8;
-    if (s < bs) { bs = s; best = n; }
-  }
-  if (!best) return null;
-  const n = best;
-  return { id: 'npc' + n.id, pos: V(n.chest.x, 0, n.chest.z), h: 0.9, obj: null, text: '들기', hold: 0, range: 99, score: bs, onDone: () => carryNpc(n) };
-}
-function carryNpc(n) {
-  if (P.held || P.carry || !n.pickUp()) return;
-  n._home = n.group.parent;
-  P.char.hold(n.group, { both: true });
-  n.group.position.set(0.62 * n.sc, -0.12, 0.1); n.group.rotation.set(0, PI / 2, 0);
-  P.carry = n.group; P.carryKind = 'person'; P.carryNpc = n;
-  P.char.playOnce('take');
-  sfx('pickup', { vol: 0.6, pitch: 0.7 }); sfx('bonk', { vol: 0.35, pitch: 0.8 });
-  count('carry'); emit('carry');
-  n.say(pickOne(['…(축)', '…zzZ', '…으음']), 1.6, G.rtime);
-}
-function releaseNpc(throwIt) {
-  const n = P.carryNpc; if (!n) return;
-  P.carryNpc = null; P.carry = null; P.carryKind = null;
-  if (n.group.parent) n.group.parent.remove(n.group);
-  n.group.position.set(0, 0, 0); n.group.rotation.set(0, n.yaw, 0);
-  (n._home || (G.S && G.S.F.group)).add(n.group);
-  const f = facing();
-  const x = P.pos.x + f.x * 0.45, z = P.pos.z + f.z * 0.45;
-  if (throwIt) {
-    n.throwLimp(x, P.y + 0.9, z, f.x * 7.5, 2.8, f.z * 7.5, P.yaw + PI / 2);
-    P.char.playOnce('smash'); sfx('whooshKick', { vol: 0.8 });
-    P.attackT = 0.4; count('throwPerson'); emit('throwPerson');
-  } else n.throwLimp(x, P.y + 0.5, z, f.x * 0.5, 0.5, f.z * 0.5, P.yaw + PI / 2);
-  keepNpcIn(n.pos, n.r);
-}
+// (깨꼬닥한 사람 들기 · 던지기는 이제 grab.js 의 잡기가 맡는다: E 잡기 → 던지기 · 돌리기 · 메치기 · 내려찍기 · 놓기)
 function flipDesk(rec) {
   const S = G.S;
   if (rec.flipped || rec.removed) return;
@@ -2098,11 +2060,10 @@ function rampageCandidate() {
   if (tc && tc.id === 'ride-off') return tc;
   const fc = floorHook(G.S, 'candidate');
   if (fc) return fc;
-  if (P.held || P.carryNpc || grab.holding()) return null;
+  if (P.held || grab.holding()) return null;
   const S = G.S, f = facing();
-  const koc = koCandidate(f); // a KO'd body in reach: 들기 (scored against the toys / desks / pick-ups below)
-  const gc = grab.candidate(f); // a person standing in reach: 잡기 (wins unless a prop / toy is clearly closer)
-  let best = null, bs = 1e9, desk = null, bsD = 1e9, pick = null, bsP = 1e9;
+  const gc = grab.candidate(f); // a person in reach (2 m, standing or flat on the floor): 잡기 — wins unless a prop / toy is right under your nose
+  let best = null, bs = 1e9, bsE = 1e9, desk = null, bsD = 1e9, pick = null, bsP = 1e9;
   for (const r of S.phys.records) {
     if (r.removed || r.held || r.fixed || r.riding || r.out) continue;
     const isDesk = flippable(r) && !r.flipped && recUpright(r) > 0.9;
@@ -2116,12 +2077,13 @@ function rampageCandidate() {
     const a = d > 0.01 ? Math.acos(clamp((dx * f.x + dz * f.z) / d, -1, 1)) : 0;
     if (a > 1.1 && d > 0.7) continue;
     const s = d + a * 0.8 + (isDesk ? -0.2 : 0);
-    if (s < bs) { bs = s; best = r; }
+    if (s < bs) { bs = s; best = r; bsE = s - Math.min(0.75, Math.max(r.hx, r.hz) * 0.8); } // (bsE: from its near edge)
     if (isDesk && s < bsD) { bsD = s; desk = r; }
     if (!isDesk && s < bsP) { bsP = s; pick = r; }
   }
-  if (gc && !(best && bs < gc.score - 0.3) && !(tc && tc.score < gc.score - 0.3) && !(koc && koc.score < gc.score)) return gc;
-  if (koc && koc.score < bs && (!tc || koc.score < tc.score)) return koc;
+  // 사람이 먼저: a prop / toy only wins when it is right there in front (and clearly closer than the person)
+  const close = (sc) => sc < Math.min(0.65, gc.score - 0.35);
+  if (gc && !(best && close(bsE)) && !(tc && close(tc.score))) return gc;
   if (tc && tc.score < bs) return tc;
   if (!best) return null;
   // a flippable table in reach and a pickable thing too (on it or next to it, whichever has the better score):
@@ -2571,7 +2533,7 @@ function updateInteract(dt) {
       G.holdT = 0; G.tapArm = false;
     }
   } else if (grab.holding() && press && !G.needRelease) { G.needRelease = !(_bot && _bot.on); grab.release(); } // E 한 번 더 = 놓기
-  else if ((P.held || P.carryNpc) && press && !G.needRelease) { G.needRelease = !(_bot && _bot.on); if (P.carryNpc) releaseNpc(true); else throwHeld(); }
+  else if (P.held && press && !G.needRelease) { G.needRelease = !(_bot && _bot.on); throwHeld(); }
   if (_bot && _bot.on && _bot.interact && cand && cand.hold === 0) _bot.interact = false;
 }
 function fire(c) { try { c.onDone(); } catch (e) { report(e); } floorHook(G.S, 'onInteract', c); G.focus = null; }
@@ -2600,8 +2562,9 @@ function tick(dt) {
     const botA = _bot && _bot.on;
     if (IN.attackQ > 0 || IN.attack || (botA && _bot.attack)) { IN.attackQ = 0; attack('punch'); }
     if (IN.kickQ > 0 || IN.kick || (botA && _bot.kick)) { IN.kickQ = 0; attack('kick'); }
+    if (IN.swingQ > 0) { IN.swingQ = 0; if (grab.holding()) attack('swing'); } // (터치 돌리기 버튼)
     if (IN.specialQ > 0 || (botA && _bot.special)) { IN.specialQ = 0; if (G.canDamage) special(); else if (G.mode === 'story') { /* nothing yet */ } }
-  } else { IN.attackQ = 0; IN.kickQ = 0; IN.specialQ = 0; }
+  } else { IN.attackQ = 0; IN.kickQ = 0; IN.specialQ = 0; IN.swingQ = 0; }
 
   // toys: extinguisher spray (hold attack), sprinkler rain, windows / out-throws (before physics)
   const attackDown = G.mode !== 'title' && !G.busy && P.controls && (IN.attack || !!(_bot && _bot.on && (_bot.attack || _bot.spray)));
@@ -2644,8 +2607,6 @@ function tick(dt) {
     }
     updateDomino();
   }
-  // carrying a KO'd body: dropped where you stand if a scene / the elevator takes over
-  if (P.carryNpc && (G.busy || !G.canDamage || !S.npcs.includes(P.carryNpc))) releaseNpc(false);
   // idle chatter (spec.lines) when you walk past, outside the rampage
   if (!G.rampage && G.mode !== 'title') {
     for (const n of S.npcs) {
@@ -3073,7 +3034,7 @@ fight = createFight({
   onPlayerKo() { if (G.rampage) watchKo(); },
   breakCombo() { G.combo = 0; G.comboT = 0; ui.combo(0); },
   // a blow lands: get off the chair / cart, put the carried coworker down (held props stay in hand)
-  onPlayerHit() { if (toys.riding()) toys.dismount(); if (P.carryNpc) releaseNpc(false); if (grab) grab.drop(); P.attackT = Math.max(P.attackT, 0.25); },
+  onPlayerHit() { if (toys.riding()) toys.dismount(); if (grab) grab.drop(); P.attackT = Math.max(P.attackT, 0.25); },
   // a perfect-guarded slipper flies back and bonks the boss
   hitNpc: (n, dir) => hitPerson(n, dir, 'thrown', { power: 0.7, dmg: 1 }),
   // walls / pillars / big fixtures at (x, z) up to height y (slipper flight, line of sight)
@@ -3088,6 +3049,7 @@ fight = createFight({
 grab = createGrab({
   G, P, fx, sfx, ui, TOUCH, fight, toys, report, vibrate, isCalm, shake, hitStop, camKick, fovPunch, slowMo, bumpCombo, count, emit,
   hitPerson, hitRec, addMoney, addItem, npcCtx, keepNpcIn, alarmAt, placePlayer, isMoving, flippable,
+  attackHeld: () => IN.attack || !!(_bot && _bot.on && _bot.attack), // Z / 클릭 / 때리기 버튼 still down (Z 꾹 = 빙빙)
 });
 const GAME = {
   get G() { return G; }, get P() { return P; }, get S() { return G.S; }, get F() { return G.S && G.S.F; },

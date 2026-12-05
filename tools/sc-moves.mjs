@@ -1,5 +1,6 @@
 // 잡기 · 던지기 기술 (grab.js) — real keys where the player acts (E 잡기, Z 던지기, X 메치기, W+Z 빙빙, SPACE 내려찍기,
-// E 놓기), then: struggle free, a thrown coworker bowling another one over, wall slam, the boss rule, difficulty, touch labels.
+// E 놓기), then: struggle free (~4 s), a thrown coworker bowling another one over, wall slam, the boss rule (50 %, ≥ 2 s hold),
+// difficulty, 2 m reach + slide-in, Z 꾹 = 빙빙, a KO'd body grabbed / thrown / put down, touch labels + 돌리기 button.
 //   desktop: PPG_BASE=http://localhost:4262 node tools/drive.mjs tools/sc-moves.mjs <out> 1280x720
 //   touch:   PPG_BASE=http://localhost:4262 node tools/drive.mjs tools/sc-moves.mjs <out> 844x390 touch=1
 import { makeInput } from './inp.mjs';
@@ -124,16 +125,16 @@ export default async ({ ev, shot, log, sleep, send, step }) => {
     n = await npc(W);
     expect(n.ko || n.mental === 0, `body slam KO (${n.state} ${n.mental})`);
 
-    // ------------------------------------------------------------ G: struggle free (~2.5 s) and E = 놓기
+    // ------------------------------------------------------------ G: struggle free (~4 s) and E = 놓기
     await prep(W);
     await I.tap('KeyE'); await step(3);
     g = await gs();
-    expect(g.len > 2.0 && g.len < 3.0, 'coworker hold length ~2.5 s: ' + g.len);
+    expect(g.len > 3.5 && g.len < 4.5, 'coworker hold length ~4 s: ' + g.len);
     const t0 = await ev('__ppg.G.rtime');
-    await stepUntil('!__ppg.grab.state().holding', 240, 6);
+    await stepUntil('!__ppg.grab.state().holding', 420, 6);
     const held = (await ev('__ppg.G.rtime')) - t0;
     g = await gs(); n = await npc(W);
-    expect(g.stats.free === 1 && held > 2.0 && held < 3.2 && n.state !== 'grabbed', `wriggles free after ${held.toFixed(2)} s (${n.state})`);
+    expect(g.stats.free === 1 && held > 3.5 && held < 4.8 && n.state !== 'grabbed', `wriggles free after ${held.toFixed(2)} s (${n.state})`);
     await step(20);
     await prep(W);
     await I.tap('KeyE'); await step(3);
@@ -164,6 +165,14 @@ export default async ({ ev, shot, log, sleep, send, step }) => {
     expect(s.focus !== '잡기', 'no 잡기 prompt on a fresh boss: ' + s.focus);
     await I.tap('KeyE'); await step(3);
     expect(!(await gs()).holding, 'E on a fresh boss does nothing');
+    // 50% rule: at half 멘탈 the boss opens up, one 멘탈 above it not yet
+    const bm = await npc(B);
+    const half = Math.max(2, Math.ceil(bm.mentalMax * 0.5));
+    await ev(`__ppg.G.S.npcs[${B}].mental = ${half}`);
+    const at50 = await ev(`__ppg.grab.canGrab(${B})`);
+    await ev(`__ppg.G.S.npcs[${B}].mental = ${Math.min(bm.mentalMax, half + 1)}`);
+    const above50 = half + 1 > bm.mentalMax ? false : await ev(`__ppg.grab.canGrab(${B})`);
+    expect(at50 && !above50, `boss opens at 50% 멘탈 (${half}/${bm.mentalMax}: ${at50}, ${half + 1}: ${above50})`);
     await prep(B);
     await ev(`__ppg.G.S.npcs[${B}].mental = 2`); await step(1);
     log('boss before E', JSON.stringify(await npc(B)).slice(0, 160), (await ev('__ppg.state()')).focus);
@@ -185,7 +194,7 @@ export default async ({ ev, shot, log, sleep, send, step }) => {
     await ev(`__ppg.grab.grab(${W})`); await step(2);
     const wLen = (await gs()).len;
     await ev('__ppg.grab.drop()'); await step(3);
-    expect(midLen < wLen && bossLen > 0 && bossLen < midLen, `hold lengths: coworker ${wLen} > mid ${midLen} > boss ${bossLen}`);
+    expect(midLen < wLen && bossLen >= 2 && bossLen < midLen, `hold lengths: coworker ${wLen} > mid ${midLen} > boss ${bossLen} (≥ 2 s)`);
     await ev('__ppg.diff("hard")');
     await prep(W);
     await ev(`__ppg.grab.grab(${W})`); await step(2);
@@ -194,6 +203,75 @@ export default async ({ ev, shot, log, sleep, send, step }) => {
     await ev('__ppg.diff("normal")');
     expect(hardLen < wLen, `어려움: shorter hold ${hardLen} < ${wLen}`);
     await park(M);
+
+    // ------------------------------------------------------------ K: 2 m away → 잡기 prompt, E slides the player up to them
+    await prep(W, -4.2, -1.95, 1.9);
+    s = await ev('__ppg.state()');
+    expect(s.focus === '잡기', `prompt from 1.9 m: "${s.focus}"`);
+    await I.tap('KeyE'); await step(2);
+    g = await gs();
+    expect(g.holding, `E grabs from 1.9 m (dash ${g.dash})`);
+    await step(14);
+    s = await ev('__ppg.state()'); n = await npc(W);
+    const gap = Math.hypot(s.player.x - (-4.2), s.player.z - (-1.95));
+    expect(g.holding && gap < 1.0 && !(await gs()).dash, `slid in: player now ${gap.toFixed(2)} m from where they stood`);
+    await shot('mv-k-reach');
+    await ev('__ppg.grab.drop()'); await step(5);
+    await prep(W, -4.2, -1.95, 2.4);
+    s = await ev('__ppg.state()');
+    expect(s.focus !== '잡기', `no prompt from 2.4 m: "${s.focus}"`);
+
+    // ------------------------------------------------------------ L: Z held (0.35 s) = 빙빙 돌리기 standing still
+    await prep(W);
+    await I.tap('KeyE'); await step(3);
+    await I.down('KeyZ'); await step(6);
+    g = await gs();
+    expect(g.mode === 'hold' && g.charge != null, `Z down: charging (${g.mode}, ${g.charge})`);
+    await step(24);
+    g = await gs();
+    await I.up('KeyZ');
+    expect(g.mode === 'swing' && g.stats.chargeSwings === 1, `Z 꾹 = giant swing standing still (${g.mode}, ${g.stats.chargeSwings})`);
+    await stepUntil('!__ppg.grab.state().holding', 120);
+    g = await gs();
+    expect(g.stats.swing >= 2, 'charged swing released: ' + g.stats.swing);
+    await step(40);
+
+    // ------------------------------------------------------------ M: a knocked-out body: E 잡기 (no struggle), Z throw — no 멘탈 · no move pay
+    await prep(W);
+    await ev(`__ppg.G.S.npcs[${W}].mental = 1`);
+    await I.tap('KeyX');
+    const koOk = await stepUntil(`__ppg.npc(${W}).state === 'ko'`, 240, 4);
+    expect(koOk, 'kicked out cold: ' + (await npc(W)).state);
+    await ev(`(() => { const n = __ppg.G.S.npcs[${W}]; n.anchors(); const dx = n.chest.x - __ppg.P.pos.x, dz = n.chest.z - __ppg.P.pos.z, d = Math.hypot(dx, dz) || 1;
+      __ppg.tp(n.chest.x - dx / d * 1.2, n.chest.z - dz / d * 1.2); __ppg.yaw(Math.atan2(dx, dz)); __ppg.P.attackT = 0; return true; })()`);
+    await step(3);
+    s = await ev('__ppg.state()');
+    expect(s.focus === '잡기', `prompt over the KO'd body: "${s.focus}"`);
+    const koBefore = await npc(W);
+    await I.tap('KeyE'); await step(20);
+    g = await gs(); n = await npc(W);
+    expect(g.holding && g.ko && n.state === 'grabbed' && g.stats.koGrabs === 1, `E picks up the KO'd body (holding ${g.holding}, ko ${g.ko}, ${n.state})`);
+    await shot('mv-m-ko-hold');
+    await step(150); // way past a coworker's struggle: a limp body does not wriggle free
+    g = await gs();
+    expect(g.holding && g.mode === 'hold', `KO'd body stays in hand (${g.t} s)`);
+    const m2 = await money();
+    await I.tap('KeyZ'); await step(14);
+    g = await gs(); n = await npc(W);
+    expect(!g.holding && g.stats.koThrows === 1 && (n.state === 'air' || n.state === 'slide'), `Z throws the KO'd body (${n.state})`);
+    await stepUntil(`__ppg.npc(${W}).state === 'ko'`, 200, 4);
+    n = await npc(W);
+    expect(n.state === 'ko' && n.mental === 0 && n.koCount === koBefore.koCount, `lands out cold again, no new KO (${n.state}, mental ${n.mental}, koCount ${n.koCount})`);
+    const m3 = await money();
+    log('KO throw money', m2, '→', m3, '(props / pins only)');
+    // and E puts a KO'd body down gently
+    await ev(`(() => { const n = __ppg.G.S.npcs[${W}]; n.anchors(); __ppg.tp(n.chest.x + 0.8, n.chest.z); __ppg.yaw(-Math.PI / 2); __ppg.P.attackT = 0; return true; })()`);
+    await step(3);
+    await ev(`__ppg.grab.grab(${W})`); await step(3);
+    await I.tap('KeyE'); await step(60);
+    g = await gs(); n = await npc(W);
+    expect(!g.holding && n.state === 'ko', `E lays the KO'd body back down (${n.state})`);
+    await step(10);
 
     // ------------------------------------------------------------ J: a prop right in front still wins (desk flip / pick-up)
     const deskOk = await ev(`(() => { const r = __ppg.G.S.phys.records.find((r) => !r.removed && ['desk', 'deskL'].includes(r.type) && !r.flipped); if (!r) return null; __ppg.near(r.id, 1.0); return r.id; })()`);
@@ -224,8 +302,21 @@ export default async ({ ev, shot, log, sleep, send, step }) => {
     g = await gs();
     expect(g.stats.throws === 1, 'touch 던지기 button');
     const lbl2 = await ev('[...document.querySelectorAll("#tbtns .tbtn")].map((b) => b.textContent.trim()).join(",")');
-    expect(/때리기/.test(lbl2), 'labels back: ' + lbl2);
+    expect(/때리기/.test(lbl2) && /막기/.test(lbl2), 'labels back: ' + lbl2);
     await shot('mvt-2-after');
+    // 돌리기: the 막기 button reads 돌리기 the whole time something is held, and swings standing still
+    await step(20);
+    await prep(W);
+    await tap('.t-interact'); await step(3);
+    const gl = await ev('document.querySelector(".t-guard").textContent.trim()');
+    expect((await gs()).holding && gl === '돌리기', 'guard button reads 돌리기 while holding: ' + gl);
+    await tap('.t-guard'); await step(3);
+    g = await gs();
+    expect(g.mode === 'swing', 'touch 돌리기 button = giant swing: ' + g.mode);
+    await step(10); await shot('mvt-3-swing');
+    await stepUntil('!__ppg.grab.state().holding', 120);
+    await step(5);
+    expect(!(await ev('__ppg.fight.api.FT.guard')), 'no guard left on after the 돌리기 tap');
   }
   log(fails.length ? `${fails.length} FAILED:\n - ` + fails.join('\n - ') : 'ALL OK');
   if (fails.length) throw new Error(fails.length + ' expectation(s) failed');
