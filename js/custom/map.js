@@ -328,25 +328,103 @@ export function dropHashCode() {
   try { history.replaceState(null, '', location.pathname + location.search + (rest.length ? '#' + rest.join('&') : '')); } catch (e) { /* 무시 */ }
 }
 
-// ---------------------------------------------------------------- 자동으로 채우기 (테마에 맞게 그럴듯하게)
-// 가운데: 테마의 "탁자" 물건으로 줄 맞춰 (의자 · 둥근 의자 곁들여), 벽: 큰 가구 · 기계, 남은 곳: 작은 장식. 사람 몇 명.
+// ---------------------------------------------------------------- 자동으로 채우기 (테마마다 그 장소답게)
+// 회사: 가운데 책상 줄 + 벽 가구 + 흩뿌리기. 학교: 교실 · 급식실 · 과학실 중 하나. 체육관: 가운데 코트를 비우고 골대 · 관람석 · 기구 구석.
+// 회식집: 불판 식탁 묶음 · 좌식 상 · 술 냉장고 · 노래방 구석 · 계산대. 여러 번 불러도 된다 (놓인 자리는 겹침 검사로 건너뛰고 빈 곳만 채움).
 const TABLES = ['desk', 'grilltable', 'meetingTable', 'deskL', 'roundTable'];
 const SEATS = { desk: 'chair', grilltable: 'stool', meetingTable: 'chair', roundTable: 'cafeChair' };
-export function autoFill(map, rnd = Math.random) {
+export const SCHOOL_KINDS = ['class', 'lunch', 'lab'];
+// opt.kind: 학교 방 종류 ('class' | 'lunch' | 'lab') — 없으면 이미 놓인 물건으로 알아보고, 빈 방이면 무작위
+export function autoFill(map, rnd = Math.random, opt = {}) {
   const th = CAT.TB[map.theme] || CAT.THEMES[0];
+  const F = filler(map, th, rnd);
+  const lay = LAYOUT[th.id] || fillOffice;
+  lay(F, opt || {});
+  fillPeople(F);
+  return map;
+}
+function filler(map, th, rnd) {
   const ids = th.items.filter((id) => CAT.IB[id]);
-  const has = (id) => ids.includes(id);
-  const pick = (a) => a[(rnd() * a.length) | 0];
-  const hw = map.w / 2, hd = map.d / 2;
-  const tryItem = (t, x, z, r) => {
-    if (map.items.length >= LIMITS.items) return false;
-    const def = CAT.IB[t]; if (!def) return false;
-    let it = { t, x: snap(x), z: snap(z), r: rot4(r) };
-    if (def.wall) { const w = snapWall(map, def, x, z, nearestWall(map, x, z, winSide(map))); it = { t, x: w.x, z: w.z, r: w.r }; }
-    if (itemBlocked(map, it) || tooHeavy(map, it)) return false;
-    map.items.push(it); return true;
+  const hw = map.w / 2, hd = map.d / 2, side = winSide(map);
+  const SIDES = ['north', 'south', 'west', 'east'];
+  const F = {
+    map, th, rnd, ids, hw, hd, side, spots: [],
+    has: (id) => ids.includes(id),
+    pick: (a) => a[(rnd() * a.length) | 0],
+    n: (t) => map.items.filter((q) => q.t === t).length,
+    full: () => map.items.length >= LIMITS.items,
+    push(it) { if (itemBlocked(map, it) || tooHeavy(map, it)) return false; map.items.push(it); return true; },
+    // 바닥 물건 (x, z) = 자리 한가운데 · 벽 물건이면 가장 가까운 벽
+    put(t, x, z, r = 0) {
+      if (!F.has(t) || F.full()) return false;
+      const def = CAT.IB[t];
+      let it = { t, x: snap(x), z: snap(z), r: rot4(r) };
+      if (def.wall) { const w = snapWall(map, def, x, z, nearestWall(map, x, z, side)); it = { t, x: w.x, z: w.z, r: w.r }; }
+      return F.push(it);
+    },
+    // 벽 물건을 정한 벽에 (a = 벽을 따라가는 좌표)
+    wall(t, s, a) {
+      if (!F.has(t) || s === side || F.full() || !CAT.IB[t].wall) return false;
+      const ns = s === 'north' || s === 'south';
+      const w = snapWall(map, CAT.IB[t], ns ? a : (s === 'west' ? -hw : hw), ns ? (s === 'north' ? -hd : hd) : a, s);
+      return F.push({ t, x: w.x, z: w.z, r: w.r });
+    },
+    // 바닥 물건을 벽에 등 대고 방 쪽을 보게 (off = 벽에서 띄울 거리)
+    back(t, s, a, off = 0) {
+      const def = CAT.IB[t]; if (!def || def.wall) return false;
+      const r = WALL_R[s], odd = r % 2 === 1, hx = (odd ? def.d : def.w) / 2, hz = (odd ? def.w : def.d) / 2;
+      // (격자에 맞출 때 벽 밖으로 나가지 않게 방 안쪽으로 올림)
+      const up = (v) => Math.ceil(v / GRID - 1e-6) * GRID, dn = (v) => Math.floor(v / GRID + 1e-6) * GRID;
+      if (s === 'north') return F.put(t, a, up(-hd + hz + off), r);
+      if (s === 'south') return F.put(t, a, dn(hd - hz - off), r);
+      if (s === 'west') return F.put(t, up(-hw + hx + off), a, r);
+      return F.put(t, dn(hw - hx - off), a, r);
+    },
+    // 벽 쪽에 목록에서 골라 want 개 (창 벽은 뺀다)
+    edge(list, want, sides = SIDES) {
+      list = list.filter(F.has); sides = sides.filter((s) => s !== side);
+      let n = 0;
+      for (let k = 0; k < want * 6 && n < want && list.length && sides.length && !F.full(); k++) {
+        const s = F.pick(sides), L = s === 'north' || s === 'south' ? hw : hd;
+        if (F.back(F.pick(list), s, (rnd() * 2 - 1) * (L - 0.9))) n++;
+      }
+      return n;
+    },
+    walls(list, want, sides = SIDES) {
+      list = list.filter((t) => F.has(t) && CAT.IB[t].wall); sides = sides.filter((s) => s !== side);
+      want -= map.items.filter((q) => list.includes(q.t)).length; // (여러 번 불러도 늘어나지 않게)
+      let n = 0;
+      for (let k = 0; k < want * 6 && n < want && list.length && sides.length && !F.full(); k++) {
+        const s = F.pick(sides), L = s === 'north' || s === 'south' ? hw : hd;
+        if (F.wall(F.pick(list), s, (rnd() * 2 - 1) * (L - 0.8))) n++;
+      }
+      return n;
+    },
+    // 작은 것 흩뿌리기 (box = [x0, x1, z0, z1] 안에서)
+    scatter(list, want, box = null) {
+      list = list.filter((t) => F.has(t) && !CAT.IB[t].wall);
+      const b = box || [-hw + 0.5, hw - 0.5, -hd + 0.5, hd - 0.5];
+      want -= map.items.filter((q) => list.includes(q.t) && Math.abs(q.x - (b[0] + b[1]) / 2) <= (b[1] - b[0]) / 2 + 0.5 && Math.abs(q.z - (b[2] + b[3]) / 2) <= (b[3] - b[2]) / 2 + 0.5).length;
+      let n = 0;
+      for (let k = 0; k < want * 8 && n < want && list.length && !F.full(); k++) if (F.put(F.pick(list), b[0] + rnd() * (b[1] - b[0]), b[2] + rnd() * (b[3] - b[2]), (rnd() * 4) | 0)) n++;
+      return n;
+    },
+    // 사람이 서면 좋은 자리 (match(def) → 어울리는 사람)
+    spot(x, z, r, match = null) { F.spots.push({ x, z, r, match }); },
   };
-  // 1) 가운데 줄: 탁자 + 자리
+  return F;
+}
+// 일정 간격 줄 (a0 ~ a1 안에 step 마다, 가운데 맞춤)
+function rowsOf(a0, a1, step, size) {
+  const n = Math.max(0, Math.floor((a1 - a0 - size) / step) + 1);
+  const span = (n - 1) * step, s0 = (a0 + a1) / 2 - span / 2;
+  return Array.from({ length: n }, (_, i) => s0 + i * step);
+}
+
+// ---- 회사 (예전 그대로)
+function fillOffice(F) {
+  const { map, rnd, ids, has, pick, hw, hd } = F;
+  const tryItem = (t, x, z, r) => F.put(t, x, z, r);
   const table = TABLES.find((t) => has(t));
   if (table) {
     const def = CAT.IB[table], seat = SEATS[table] && has(SEATS[table]) ? SEATS[table] : has('chair') ? 'chair' : has('stool') ? 'stool' : null;
@@ -354,16 +432,14 @@ export function autoFill(map, rnd = Math.random) {
     const nx = Math.max(1, Math.floor((map.w - 4) / sw)), nz = Math.max(1, Math.floor((map.d - 4.5) / sd));
     const x0 = -((nx - 1) * sw) / 2, z0 = -hd + 2.2 + def.d / 2;
     for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
-      if (rnd() < 0.12) continue; // 군데군데 빈자리
+      if (rnd() < 0.12) continue;
       const x = x0 + i * sw, z = z0 + j * sd;
       if (!tryItem(table, x, z, 0)) continue;
       if (seat) tryItem(seat, x + (rnd() - 0.5) * 0.4, z + def.d / 2 + 0.55, 2);
-      // 탁자 위 대신 옆에 작은 것 하나쯤 (모니터 · 노트북은 책상 앞쪽 바닥이 아니라 책상 위가 어울리지만 겹침 규칙상 옆에)
     }
   }
-  // 2) 벽 쪽: 큰 가구 · 기계 (방 쪽을 보게)
   const tall = ids.filter((id) => { const d = CAT.IB[id]; return !d.wall && !TABLES.includes(id) && (d.cat === '구조물' || d.cat === '전자' || (d.cat === '가구' && Math.max(d.w, d.d) >= 1)) && Math.max(d.w, d.d) >= 0.75; });
-  const sides = ['north', 'south', 'west', 'east'].filter((s) => s !== winSide(map));
+  const sides = ['north', 'south', 'west', 'east'].filter((s) => s !== F.side);
   const nWall = Math.round((map.w + map.d) / 3);
   for (let k = 0; k < nWall * 3 && tall.length; k++) {
     const t = pick(tall), def = CAT.IB[t], side = pick(sides);
@@ -374,10 +450,8 @@ export function autoFill(map, rnd = Math.random) {
     tryItem(t, x, z, r);
     if (map.items.filter((q) => tall.includes(q.t)).length >= nWall) break;
   }
-  // 3) 벽에 거는 것 몇 개
   const wall = ids.filter((id) => CAT.IB[id].wall);
   for (let k = 0; k < 4 && wall.length; k++) tryItem(pick(wall), (rnd() * 2 - 1) * hw, (rnd() * 2 - 1) * hd, 0);
-  // 4) 작은 것 흩뿌리기 (장식 · 놀거리 · 작은 전자)
   const small = ids.filter((id) => { const d = CAT.IB[id]; return !d.wall && !TABLES.includes(id) && Math.max(d.w, d.d) <= 1; });
   const want = Math.round(map.w * map.d / 9);
   for (let k = 0; k < want * 4 && small.length; k++) {
@@ -385,29 +459,153 @@ export function autoFill(map, rnd = Math.random) {
     tryItem(pick(small), (rnd() * 2 - 1) * (hw - 0.5), (rnd() * 2 - 1) * (hd - 0.5), (rnd() * 4) | 0);
     if (k > want * 1.5 && map.items.length > want * 2) break;
   }
-  // 5) 사람: 보스 1, 중간보스 1, 직원 몇
+}
+
+const notBoss = (d) => d.role !== 'boss';
+const LAYOUT = {
+  office: fillOffice,
+  // ---- 학교 (창 = 서쪽, 앞 = 북쪽 칠판, 시작 위치 = 남쪽 뒤)
+  school(F, opt) {
+    const { hw, hd, rnd } = F;
+    let kind = opt.kind;
+    if (!SCHOOL_KINDS.includes(kind)) kind = F.n('servingCounter') || F.n('cafeteriaTable') ? 'lunch' : F.n('labBench') ? 'lab' : F.n('schoolDesk') || F.n('lectern') ? 'class' : F.pick(SCHOOL_KINDS);
+    if (kind === 'class' || kind === 'lab') {
+      F.wall('blackboard', 'north', 0);
+      F.wall('wallClock', 'north', Math.min(hw - 0.6, 2.1));
+      F.wall('classTV', 'north', -Math.min(hw - 1, 2.7));
+      F.wall('paSpeaker', 'north', hw - 0.6);
+    }
+    if (kind === 'class') {
+      F.put('lectern', 0, -hd + 1.15, 0); F.spot(0, -hd + 0.45, 0, notBoss);
+      F.put('desk', hw - 1.3, -hd + 1.05, 2); F.put('chair', hw - 1.3, -hd + 0.4, 0); F.put('globe', hw - 0.5, -hd + 1.9, 0);
+      F.back('organ', 'north', -hw + 1.0, 0.0);
+      for (const a of [-1.9, 1.9, -3.8, 3.8]) F.back('lockers', 'south', a);
+      F.back('cleaningLocker', 'south', hw - 0.6); F.put('mopBucket', hw - 1.4, hd - 0.4, 0);
+      F.put('trashcan', -hw + 1.4, hd - 0.4, 0); F.put('plant', -hw + 0.6, -hd + 0.6, 0);
+      F.wall('noticeBoard', 'east', -1.2); F.wall('noticeBoard', 'east', 1.2);
+      F.wall('exitSign', 'south', hw - 1.6); F.wall('hydrantBox', 'east', hd - 1.0);
+      // 학생 책걸상: 둘씩 짝 (짝 사이 통로)
+      const pairs = (() => { const P = rowsOf(-hw + 1.3, hw - 0.9, 2.15, 1.5); const k = Math.max(0, (P.length - 4) >> 1); return P.slice(k, k + 4); })(), rows = [];
+      for (let z = -hd + 2.75; z + 0.25 + 0.75 <= hd - 1.9 && rows.length < 5; z += 1.3) rows.push(z);
+      for (const z of rows) for (const px of pairs) for (const dx of [-0.375, 0.375]) {
+        if (rnd() < 0.06) continue;
+        if (F.put('schoolDesk', px + dx, z, 0)) F.put('schoolChair', px + dx, z + 0.5, 2);
+      }
+      F.scatter(['box', 'trashcan', 'megaphone', 'trophy', 'extinguisher'], 3, [-hw + 0.6, hw - 0.6, hd - 1.6, hd - 0.4]);
+    } else if (kind === 'lunch') {
+      const zc = -hd + 1.0 + 0.375;
+      F.put('servingCounter', -1.1, zc, 0); F.put('servingCounter', 1.1, zc, 0);
+      F.spot(-1.1, -hd + 0.45, 0, (d) => /영양사/.test(d.label)); F.spot(1.1, -hd + 0.45, 0, notBoss);
+      for (const x of [-2.6, 2.6, -3.1, 3.1]) F.put('trayStack', x, zc + 0.2, 0);
+      const cols = rowsOf(-hw + 1.4, hw - 1.1, 2.9, 2), rows = [];
+      for (let z = -hd + 3.4; z + 0.75 <= hd - 1.9; z += 2.35) rows.push(z);
+      for (const z of rows) for (const x of cols) if (rnd() > 0.05) F.put('cafeteriaTable', x, z, 0);
+      for (const a of [-1.6, -0.9]) F.back('waterCooler', 'east', a);
+      for (const a of [0.6, 1.2]) F.back('trashcan', 'east', a);
+      F.back('cart', 'east', -hd + 1.0); F.back('vending', 'south', -hw + 2.0); F.back('drinkVend', 'south', -hw + 3.1);
+      F.wall('noticeBoard', 'east', hd - 1.6); F.wall('classTV', 'north', hw - 1.3); F.wall('wallClock', 'south', 1.6);
+      F.wall('paSpeaker', 'north', -hw + 0.6); F.wall('exitSign', 'south', hw - 1.6);
+      F.scatter(['cone', 'mopBucket', 'box', 'trayStack'], 3, [-hw + 0.6, hw - 0.6, hd - 1.6, hd - 0.4]);
+    } else {
+      F.put('labBench', 0, -hd + 1.25, 0); F.spot(0, -hd + 0.45, 0, notBoss);
+      F.put('anatomyModel', hw - 0.6, -hd + 0.6, 0); F.put('globe', -hw + 0.7, -hd + 0.8, 0);
+      const cols = rowsOf(-hw + 1.4, hw - 1.4, 2.7, 1.75), rows = [];
+      for (let z = -hd + 3.5; z + 1.2 <= hd - 1.8; z += 2.45) rows.push(z);
+      for (const z of rows) for (const x of cols) {
+        if (!F.put('labBench', x, z, 0)) continue;
+        for (const dx of [-0.45, 0.45]) { F.put('stool', x + dx, z + 0.75, 0); F.put('stool', x + dx, z - 0.75, 0); }
+      }
+      F.back('bookcase', 'east', -1.4); F.back('bookcase', 'east', 0.6);
+      F.back('cleaningLocker', 'south', hw - 0.6); F.back('lockers', 'south', -2.2);
+      F.put('extinguisher', -hw + 1.4, -hd + 0.4, 0); F.put('extinguisher', hw - 1.6, -hd + 1.7, 0); // (안전: 앞쪽 구석)
+      F.wall('noticeBoard', 'east', hd - 1.6); F.wall('hydrantBox', 'south', 2.2); F.wall('exitSign', 'south', hw - 1.6);
+      F.scatter(['box', 'trashcan', 'mopBucket'], 3, [-hw + 0.6, hw - 0.6, hd - 1.6, hd - 0.4]);
+    }
+    F.walls(['paSpeaker', 'wallClock', 'noticeBoard'], 1);
+  },
+  // ---- 체육관 (창 = 남쪽, 북쪽 = 관람석 · 점수판, 가운데 코트는 비움)
+  gym(F) {
+    const { hw, hd } = F;
+    F.put('basketHoop', -hw + 0.8, 0, 1); F.put('basketHoop', hw - 0.8, 0, 3);
+    F.wall('scoreboard', 'north', 0);
+    F.back('bleachers', 'north', -3.2); F.back('bleachers', 'north', 3.2);
+    F.back('volleyNet', 'north', hw - 1.9); F.back('volleyNet', 'north', -hw + 1.9);
+    // 남서쪽: 매트 · 뜀틀 · 평균대
+    F.put('gymMat', -hw + 1.3, hd - 0.6, 0); F.put('gymMat', -hw + 3.2, hd - 0.6, 0);
+    F.put('vaultBox', -hw + 0.6, hd - 2.2, 0); F.put('balanceBeam', -hw + 3.0, hd - 1.75, 0);
+    // 남동쪽: 공 바구니 · 훌라후프 · 허들 · 고깔
+    F.put('ballCart', hw - 0.6, hd - 0.5, 0); F.put('ballCart', hw - 1.7, hd - 0.5, 0);
+    F.put('hoopRack', hw - 2.9, hd - 0.35, 0);
+    for (const x of [hw - 4.6, hw - 3.4, hw - 2.2]) F.put('hurdle', x, hd - 1.75, 0);
+    for (const x of [-1.6, 1.6]) F.put('cone', x, -hd + 2.2, 0);
+    F.back('cleaningLocker', 'west', -hd + 0.8); F.back('whiteboard', 'west', -hd + 2.5);
+    F.back('shoeRack', 'east', hd - 1.4); F.back('lockers', 'east', -hd + 1.3);
+    F.wall('paSpeaker', 'north', -hw + 0.8); F.wall('paSpeaker', 'north', hw - 0.8);
+    F.wall('wallClock', 'west', 1.6); F.wall('noticeBoard', 'east', 1.8); F.wall('hydrantBox', 'west', hd - 0.9); F.wall('exitSign', 'east', hd - 0.6);
+    F.spot(1.2, 1.0, 0, (d) => /체육/.test(d.label)); F.spot(-2.5, -hd + 2.3, 0, notBoss);
+    F.put('waterCooler', -hw + 0.4, -hd + 1.9, 1); F.put('trashcan', hw - 0.4, -hd + 1.9, 0);
+    F.scatter(['megaphone', 'trophy', 'trashcan', 'mopBucket'], 2, [-hw + 1.7, -1.9, -hd + 1.5, -hd + 2.2]);
+    F.scatter(['megaphone', 'cone', 'trophy'], 2, [1.9, hw - 1.7, -hd + 1.5, -hd + 2.2]);
+  },
+  // ---- 회식집 (창 없음, 동쪽 = 노래방 구석, 남쪽 = 좌식 · 계산대)
+  pub(F) {
+    const { hw, hd, rnd } = F;
+    // 노래방 구석
+    F.back('karaoke', 'east', -hd + 1.4); F.back('speaker', 'east', -hd + 0.45); F.back('speaker', 'east', -hd + 2.5);
+    F.put('tambourine', hw - 1.7, -hd + 1.0, 0); F.put('tambourine', hw - 1.9, -hd + 2.0, 1);
+    F.wall('neonSign', 'north', hw - 1.4); F.wall('neonSign', 'east', -hd + 3.9 > hd - 0.8 ? 0 : -hd + 3.9);
+    // 술 냉장고 · 상자
+    F.back('sojuFridge', 'north', -hw + 0.75); F.back('sojuFridge', 'north', -hw + 2.1);
+    F.put('sojuCrate', -hw + 3.15, -hd + 0.35, 0); F.put('sojuCrate', -hw + 3.7, -hd + 0.35, 1);
+    F.wall('pubMenu', 'north', 0); F.wall('pubMenu', 'west', 0); F.wall('neonSign', 'west', -hd + 2.2);
+    // 계산대 (남동, 뒤에 이모님)
+    F.back('payCounter', 'south', hw - 1.6, 0.85); F.spot(hw - 1.6, hd - 0.45, 2, (d) => /이모님/.test(d.label));
+    // 좌식 상 (남서, 방석 넷)
+    for (let x = -hw + 1.3; x < -1.8; x += 2.1) {
+      if (!F.put('lowTable', x, hd - 1.35, 0)) continue;
+      for (const dx of [-0.3, 0.3]) { F.put('cushion', x + dx, hd - 1.35 - 0.65, 0); F.put('cushion', x + dx, hd - 1.35 + 0.65, 0); }
+    }
+    // 불판 식탁 + 둥근 의자 넷
+    const cols = rowsOf(-hw + 1.2, hw - 3.0, 2.75, 2.2), rows = rowsOf(-hd + 1.8, hd - 2.4, 2.75, 2.2);
+    for (const z of rows) for (const x of cols) {
+      if (rnd() < 0.06 || !F.put('grilltable', x, z, 0)) continue;
+      for (const [dx, dz] of [[0.85, 0], [-0.85, 0], [0, 0.85], [0, -0.85]]) F.put('stool', x + dx, z + dz, 0);
+    }
+    F.put('drum', hw - 1.2, 0.6, 0); F.put('stool', hw - 1.2, 1.45, 0); F.put('stool', hw - 2.05, 0.6, 0);
+    F.wall('wallClock', 'south', -1.8); F.walls(['neonSign', 'pubMenu'], 1);
+    F.scatter(['bottle', 'beerMug', 'sojuCrate', 'trashcan'], 4);
+  },
+};
+
+// 사람: 자리(spot)에 어울리는 사람 먼저, 보스 1 · 중간보스 1 · 직원 몇
+function fillPeople(F) {
+  const { map, th, rnd, hw, hd } = F;
   const pp = th.people || [];
   const wantP = clamp(Math.round(map.w * map.d / 40), 3, 8);
-  if (pp.length && map.people.length < wantP) {
-    const c = counts(map);
-    const bossDef = pp.find((q) => q.role === 'boss'), midDef = pp.find((q) => q.rank === 'mid') || pp.find((q) => q.role !== 'boss');
-    const plan = [];
-    if (bossDef && !c.boss) plan.push([bossDef, 'boss']);
-    if (midDef && !c.mid) plan.push([midDef, 'mid']);
-    const workers = pp.filter((q) => q.role !== 'boss');
-    while (plan.length + map.people.length < wantP && workers.length) plan.push([pick(workers), 'worker']);
-    for (const [def, role] of plan) {
-      for (let k = 0; k < 40; k++) {
-        const p = { p: def.preset, x: snap((rnd() * 2 - 1) * (hw - 1)), z: snap((rnd() * 2 - 1) * (hd - 1)), r: (rnd() * 4) | 0, role, name: '' };
-        if (!personBlocked(map, p)) { map.people.push(p); break; }
-      }
+  if (!pp.length || map.people.length >= wantP) return;
+  const c = counts(map);
+  const plan = [];
+  for (const s of F.spots) {
+    const def = pp.find((q) => q.role !== 'boss' && !plan.some((e) => e[0] === q) && (!s.match || s.match(q)));
+    if (def) plan.push([def, def.rank === 'mid' && !c.mid ? 'mid' : 'worker', s]);
+  }
+  const bossDef = pp.find((q) => q.role === 'boss'), midDef = pp.find((q) => q.rank === 'mid') || pp.find((q) => q.role !== 'boss');
+  if (bossDef && !c.boss) plan.push([bossDef, 'boss']);
+  if (midDef && !c.mid && !plan.some((e) => e[1] === 'mid')) plan.push([midDef, 'mid']);
+  const workers = pp.filter((q) => q.role !== 'boss');
+  while (plan.length + map.people.length < wantP && workers.length) plan.push([F.pick(workers), 'worker']);
+  for (const [def, role, s] of plan) {
+    if (map.people.length >= wantP || map.people.length >= LIMITS.people) break;
+    if (s) { const p = { p: def.preset, x: snap(s.x), z: snap(s.z), r: rot4(s.r), role, name: '' }; if (!personBlocked(map, p)) { map.people.push(p); continue; } }
+    for (let k = 0; k < 40; k++) {
+      const p = { p: def.preset, x: snap((rnd() * 2 - 1) * (hw - 1)), z: snap((rnd() * 2 - 1) * (hd - 1)), r: (rnd() * 4) | 0, role, name: '' };
+      if (!personBlocked(map, p)) { map.people.push(p); break; }
     }
   }
-  return map;
 }
 
 // ---------------------------------------------------------------- 놀이: 맵 → 층 spec (js/floors/README.md 계약)
-const DESKY = new Set(['desk', 'deskL', 'meetingTable', 'roundTable', 'grilltable', 'podium', 'ceoDesk']);
+const DESKY = new Set(['desk', 'deskL', 'meetingTable', 'roundTable', 'grilltable', 'podium', 'ceoDesk', 'cafeteriaTable', 'lowTable']);
 export function toSpec(mapIn) {
   const map = validate(mapIn);
   const th = CAT.TB[map.theme] || CAT.THEMES[0];
@@ -415,7 +613,7 @@ export function toSpec(mapIn) {
   const W = map.w, D = map.d, hw = W / 2, hd = D / 2;
   const side = winSide(map);
   const spec = {
-    id: 'custom', label: '내 맵', key: null, name: map.name, sub: th.name || '', outside: true, custom: true,
+    id: 'custom', label: '내 맵', key: null, name: map.name, sub: th.name || '', outside: true, custom: true, theme: map.theme,
     size: { w: W, d: D, h: H },
     light: th.light || 'indoor', music: th.music || 'office', stepSfx: th.stepSfx || 'step',
     challenges: [],
@@ -426,6 +624,8 @@ export function toSpec(mapIn) {
       try { ro = (th.roomOpts && th.roomOpts(ctx)) || {}; } catch (e) { console.warn('[custom] roomOpts', e); }
       ctx.room(Object.assign({}, ro, { w: W, d: D, h: H, elevators: false, skip: side ? [side] : [] }));
       if (side) windowWall(ctx, side, W, D, H, ro.wall || M.wall());
+      // 테마 덧꾸밈 (벽 판 · 들보 · 등 · 연기 후드 — 없어도 논다)
+      if (typeof th.dress === 'function') { try { th.dress(ctx, { w: W, d: D, h: H, map, side }); } catch (e) { console.warn('[custom] dress', e); } }
       // 물건 (하나가 잘못돼도 나머지는 선다)
       const placed = [];
       for (const it of map.items) {
@@ -443,6 +643,7 @@ export function toSpec(mapIn) {
         const o = { rotY: p.r * PI / 2, anim: pd.anim || 'idle', role: p.role === 'boss' ? 'boss' : 'worker', variantSeed: 900 + map.people.indexOf(p) };
         if (p.role === 'mid') o.rank = 'mid';
         if (pd.look) o.look = pd.look;
+        if (pd.label) o.job = pd.label; // 직업 (테마 · 직업별 대사는 npc 쪽이 spec.theme 과 함께 읽는다)
         o.label = p.name || (p.role === pd.role || (p.role === 'mid' && pd.rank === 'mid') ? pd.label : '') || '';
         const lines = Array.isArray(pd.lines) ? pd.lines.slice(0, 4) : [];
         if (p.name) lines.unshift(`${p.name}입니다~`);

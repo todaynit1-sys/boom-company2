@@ -69,7 +69,7 @@ export const ITEMS = [
   { id: 'noticeBoard', name: '게시판', cat: '장식', w: 1.5, d: 0.25, themes: ['school', 'gym'], wall: true, opts: { y: 1.1 }, col: '#c99a62', mark: 'board' },
   { id: 'paSpeaker', name: '방송 스피커', cat: '전자', w: 0.5, d: 0.25, themes: ['school', 'gym'], wall: true, opts: { y: 2.2 }, col: '#f1ede4', mark: 'speaker' },
   { id: 'mopBucket', name: '대걸레 양동이', cat: '장식', w: 0.5, d: 0.5, themes: ['school', 'gym'], col: '#f2c230', mark: 'circle' },
-  { id: 'labBench', name: '실험대', cat: '구조물', w: 1.75, d: 0.75, themes: ['school'], max: 2, col: '#24262b', mark: 'lab' },
+  { id: 'labBench', name: '실험대', cat: '구조물', w: 1.75, d: 0.75, themes: ['school'], max: 9, col: '#24262b', mark: 'lab' },
   { id: 'servingCounter', name: '급식 배식대', cat: '구조물', w: 2, d: 0.75, themes: ['school'], max: 2, col: '#c9ced4', mark: 'serve' },
   { id: 'trayStack', name: '식판 더미', cat: '놀거리', w: 0.5, d: 0.25, themes: ['school'], col: '#c9ced4', mark: 'box' },
   { id: 'shoeRack', name: '신발장', cat: '가구', w: 1.25, d: 0.5, themes: ['school', 'gym'], col: '#d2b285', mark: 'shelf' },
@@ -103,7 +103,7 @@ export const ITEMS = [
   { id: 'hurdle', name: '허들', cat: '놀거리', w: 1, d: 0.5, themes: ['gym'], col: '#f3f3f1', mark: 'hurdle' },
   { id: 'hoopRack', name: '훌라후프 걸이', cat: '놀거리', w: 1, d: 0.5, themes: ['gym'], col: '#ff4fa0', mark: 'hoops' },
   // ---- 테마 소품 2: 회식집
-  { id: 'menuBoard', name: '메뉴판', cat: '장식', w: 1.5, d: 0.25, themes: ['pub'], wall: true, opts: { y: 1.4 }, max: 3, col: '#f3e6c8', mark: 'menu' },
+  { id: 'pubMenu', name: '메뉴판', cat: '장식', w: 1.5, d: 0.25, themes: ['pub'], wall: true, opts: { y: 1.4 }, max: 3, col: '#f3e6c8', mark: 'menu' },
   { id: 'payCounter', name: '계산대', cat: '구조물', w: 1.75, d: 0.75, themes: ['pub'], opts: { noCast: true }, max: 2, col: '#8a5634', mark: 'counter' },
   { id: 'lowTable', name: '좌식 상', cat: '가구', w: 1.25, d: 0.75, themes: ['pub'], opts: { flip: true }, col: '#a0683e', mark: 'grill' },
   { id: 'cushion', name: '방석', cat: '장식', w: 0.5, d: 0.5, themes: ['pub'], col: '#b8433a', mark: 'cushion' },

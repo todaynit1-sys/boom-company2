@@ -1,21 +1,29 @@
 // 내 맵 만들기: 테마마다 자동으로 꽉 채운 맵을 3D로 열어 본다 (오류 · 그리기 호출 · 스크린샷 · 사람을 창 쪽으로 던지기)
-//   PPG_BASE=http://localhost:4262 timeout 240 node tools/drive.mjs tools/sc-custom-themes.mjs <out> 1280x720
+//   PPG_BASE=http://localhost:4262 timeout 240 node tools/drive.mjs tools/sc-custom-themes.mjs <out> 1280x720 [themes=school&bot=0]
+//   학교는 방 종류 셋(교실 class · 급식실 lunch · 과학실 lab)을 따로 연다 → th-school-class-a.png …
 export default async ({ ev, shot, log, sleep, step }) => {
   const fails = [];
   const expect = (c, msg) => { if (!c) { fails.push(msg); log('FAIL', msg); } else log('ok', msg); };
   await ev('(async () => { await __ppg.custom.cm.loadCatalog(); return true; })()');
-  const themes = await ev('__ppg.custom.cm.catalog().THEMES.map((t) => t.id)');
+  const qs = async (k) => ev(`new URLSearchParams(location.search).get(${JSON.stringify(k)})`);
+  const only = await qs('themes'), bot = (await qs('bot')) !== '0';
+  let themes = await ev('__ppg.custom.cm.catalog().THEMES.map((t) => t.id)');
+  if (only) themes = themes.filter((t) => only.split(',').includes(t));
+  const runs = [];
+  for (const t of themes) if (t === 'school') for (const k of ['class', 'lunch', 'lab']) runs.push([t, k]); else runs.push([t, '']);
   log('themes', JSON.stringify(themes));
-  for (const id of themes) {
+  for (const [th, kind] of runs) {
+    const id = th + (kind ? '-' + kind : '');
     const info = await ev(`(async () => {
       const CM = __ppg.custom.cm;
-      let m = CM.blankMap(${JSON.stringify(id)}, 'l', '시험 ' + ${JSON.stringify(id)});
+      let m = CM.blankMap(${JSON.stringify(th)}, 'l', '시험 ' + ${JSON.stringify(id)});
       // 자동 채우기를 예산이 찰 때까지 되풀이
-      for (let i = 0; i < 6; i++) { const r = CM.autoFill(m); if (r && r.items) m = r; }
+      for (let i = 0; i < 6; i++) { const r = CM.autoFill(m, Math.random, { kind: ${JSON.stringify(kind)} }); if (r && r.items) m = r; }
       m = CM.validate(m);
       window.__m = m;
       await __ppg.start('free', { map: m });
-      return { items: m.items.length, people: m.people.length, weight: CM.weight(m), budget: CM.budget(), w: m.w, d: m.d };
+      const by = {}; for (const q of m.items) by[q.t] = (by[q.t] || 0) + 1;
+      return { by, items: m.items.length, people: m.people.length, weight: CM.weight(m), budget: CM.budget(), w: m.w, d: m.d };
     })()`);
     await step(30);
     const calls = [];
@@ -28,6 +36,9 @@ export default async ({ ev, shot, log, sleep, step }) => {
     await shot('th-' + id + '-a');
     await ev('__ppg.look(0, 0.3)'); await step(2);
     await shot('th-' + id + '-b');
+    await ev('__ppg.look(Math.PI, 0.1)'); await step(2);
+    await shot('th-' + id + '-o');
+    if (!bot) { await ev('__ppg.quit()'); await sleep(300); await step(5); continue; }
     // 봇이 5초쯤 난동
     await ev('__ppg.auto(true)');
     const m0 = (await ev('__ppg.state()')).money;
