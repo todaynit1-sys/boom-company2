@@ -111,6 +111,13 @@ Floor hooks can count anything with `game.emit(kind, rec)` (bumps `kind`, `kind:
   `liveTank`, `payStation`, `satDish`, `roofVent`, `phoneBooth`, `newsStand`. Place with `noCast: true`; fixed, so keep
   them off paths. Each stage emits `brkStage` (n = stage).
 
+* 내 맵 만들기 (`js/custom/catalog.js`): 테마(`THEMES`: 바닥 · 벽 재질 `roomOpts(ctx)`, 빛 · 음악 · 사람 목록)와 놓을 수 있는 물건
+  (`ITEMS`: `ctx.prop(id, x, z, rotY, opts)` 한 줄로 서는 것만, w · d = 실제 크기를 0.25 m 로 올림). 학교 · 체육관 소품은
+  `art/props4.js` (`schoolDesk schoolChair lectern blackboard(벽) lockers noticeBoard(벽) paSpeaker(벽) mopBucket labBench servingCounter
+  trayStack shoeRack basketHoop ballCart vaultBox gymMat`, 바닥 · 벽 텍스처 `ctx.tex4`). 엘리베이터 없는 방은 `ctx.room({ elevators: false })`,
+  층 목록 밖의 spec 은 `level.registerFloor(spec)` 로 등록해 `buildFloor(id)` / `__ppg.start('free', { floor: id })` 로 연다.
+  시험: `node tools/drive.mjs tools/sc-catalog.mjs <out> 1280x720 "themes=school&n=150&shots=1"`.
+
 ## Scene (optional story situation)
 본게임은 **레벨**이다: 상황 하나 = 레벨 하나 (`main.js → LEVELS`, 하루의 시간 순서로 1~8). 레벨은 상황 → 스트레스 100% →
 상황이 끝난 층에서 1분 난동 → 결과(별 3개: 끝까지 버티기 · 목표 피해액 · 안 쓰러지기) 순서. 새 상황을 넣으면 `LEVELS`에

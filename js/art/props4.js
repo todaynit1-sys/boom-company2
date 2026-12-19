@@ -105,7 +105,7 @@ D4.blackboard = (g) => {
   });
   // 벽 쪽 고정 틀 (남는다)
   B(g, W + 0.06, 0.04, 0.02, alu, 0, -0.02, 0.01); B(g, W + 0.06, 0.04, 0.02, alu, 0, H - 0.02, 0.01);
-  let fall = 0, fallV = 0, done = false;
+  let fall = 0, fallV = 0, done = false, dropH = null;
   return {
     name: '칠판', mass: 0, price: 1800000, material: 'wood', hp: 8, brk: 'stone', mount: 'wall',
     fxAt: [0, H * 0.55, D + 0.05], parts: { root: g, drops: { 2: [tray] } },
@@ -118,11 +118,14 @@ D4.blackboard = (g) => {
       board.rotation.x = st >= 3 ? 0.05 : 0;
       board.rotation.z = st >= 3 ? 0.03 : 0;
     },
-    // 부서진 뒤: 판이 앞으로 넘어가 바닥 쪽으로 (축 = 판 아래 앞 모서리)
+    // 부서진 뒤: 판이 앞으로 엎어지며 바닥까지 떨어진다 (축 = 판 아래 앞 모서리, 내려갈 높이 = 벽에 건 높이)
     tick(dt) {
       if (done) return 'done';
+      if (dropH == null) dropH = Math.max(0, (g.parent ? g.parent.position.y : 0) + g.position.y - 0.03);
       fallV += dt * 6; fall = Math.min(1.35, fall + fallV * dt);
-      board.rotation.x = 0.05 + easeIn(fall / 1.35) * 1.3;
+      const k = easeIn(fall / 1.35);
+      board.rotation.x = 0.05 + k * 1.52;
+      board.position.y = -k * dropH;
       if (fall >= 1.35) { done = true; return 'land'; }
       return null;
     },
