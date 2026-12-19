@@ -712,6 +712,7 @@ button.mbtn:active { transform: scale(.98); }
 .ce-title b { display: block; font-family: var(--head-font); font-weight: 400; font-size: 21px; color: var(--yel); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ce-title small { display: block; font-size: 12px; color: var(--muted); font-weight: 700; }
 .ce-count { flex: none; font-size: 13px; font-weight: 900; padding: 6px 11px; border-radius: 999px; background: rgba(0, 0, 0, .35); border: 1px solid var(--line); white-space: nowrap; }
+.ce-count.heavy { color: #ffb08a; border-color: rgba(255, 140, 90, .6); }
 .ce-main { flex: 1; min-height: 0; display: flex; }
 .ce-plan { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; background: #0f111a; }
 .ce-cv { position: absolute; left: 0; top: 0; display: block; touch-action: none; cursor: crosshair; }

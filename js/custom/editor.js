@@ -28,6 +28,9 @@ const theme = () => CAT().TB[cur.theme] || CAT().THEMES[0];
 // ================================================================ 공개
 export function init(o) {
   UI = o.ui; CM = o.cm; H = o;
+  // 휴대폰(손가락 화면 · 좁은 화면)은 그리기 예산을 낮춘다
+  const phone = (window.matchMedia && matchMedia('(pointer: coarse)').matches) || Math.min(innerWidth, innerHeight) < 500;
+  CM.setBudget(phone ? CM.BUDGET.phone : CM.BUDGET.pc);
   build();
 }
 // o: {} = 1단계 (지금 맵이 있으면 이어서), { back: true } = 2단계로 바로, { link: map } = 링크로 받은 맵 고르기
@@ -298,7 +301,9 @@ function syncTop() {
   R.tName.textContent = cur.name;
   R.tSub.textContent = `${theme().name} · ${cur.w}×${cur.d}m`;
   const c = CM.counts(cur);
-  R.count.textContent = `물건 ${c.items}/${CM.LIMITS.items} · 사람 ${c.people}/${CM.LIMITS.people}`;
+  const wt = Math.round(CM.weight(cur) / CM.budget() * 100);
+  R.count.textContent = `물건 ${c.items}/${CM.LIMITS.items} · 사람 ${c.people}/${CM.LIMITS.people} · 무게 ${wt}%`;
+  R.count.classList.toggle('heavy', wt >= 90);
   R.undo.disabled = !undo.length;
 }
 
@@ -469,8 +474,8 @@ function place(pt) {
   if (tool.kind === 'item') {
     if (cur.items.length >= CM.LIMITS.items) { toast(`물건은 ${CM.LIMITS.items}개까지예요`); return; }
     const it = newItem(tool.id, pt);
-    const why = CM.itemBlocked(cur, it);
-    if (why) { toast(why, 1300); return; }
+    const why = CM.itemBlocked(cur, it) || CM.tooHeavy(cur, it);
+    if (why) { toast(why, why.length > 30 ? 2600 : 1300); return; }
     push(); cur.items.push(it); changed();
   } else if (tool.kind === 'person') {
     if (cur.people.length >= CM.LIMITS.people) { toast(`사람은 ${CM.LIMITS.people}명까지예요`); return; }

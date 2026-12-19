@@ -127,6 +127,29 @@ const overlap = (a, b, pad = LOOSE) => Math.abs(a.cx - b.cx) < a.hx + b.hx - pad
 const rectCircle = (a, x, z, r) => { const dx = Math.max(Math.abs(x - a.cx) - a.hx, 0), dz = Math.max(Math.abs(z - a.cz) - a.hz, 0); return dx * dx + dz * dz < r * r; };
 export function inRoom(map, f, pad = 0.01) { return Math.abs(f.cx) + f.hx <= map.w / 2 + pad && Math.abs(f.cz) + f.hz <= map.d / 2 + pad; }
 
+// ---------------------------------------------------------------- 무게 (그리기 호출 예산)
+// 150개를 놓아도 개수만으로는 안 된다: 묶어 그리지 못하는 물건(수족관 물고기 · 복합기 부품…)과 물건 종류 수가
+// 그리기 호출을 늘린다. B 측정(150개 놓음): 학교 ≈487, 회사 ≈773 · 복합기 ≈25, 수족관 ≈85, 서버 랙 ≈7 (한 대당).
+// 무게 = 방 바탕 + 종류마다 TYPE_W + 물건마다 W[t] (없으면 W_DEF). 어림값이다 — 놀이 화면의 실제 호출과 대략 맞춘다.
+export const WEIGHT = {
+  ROOM: 40, TYPE: 4, DEF: 2.5, // (맞춤 시험: 물건 55개 방 → 어림 ≈ 실제 210 안팎)
+  W: { aquarium: 85, printer: 25, serverRack: 7, vending: 6, drinkVend: 6, glassPane: 4, tv: 4, karaoke: 6,
+    blackboard: 3, lockers: 3, labBench: 3, servingCounter: 3, basketHoop: 3 },
+};
+export const BUDGET = { pc: 560, phone: 420 }; // (어림 무게 기준: 실제 호출로는 PC ≈450 · 휴대폰 ≈300 안팎)
+let budgetNow = BUDGET.pc;
+export function setBudget(n) { budgetNow = n > 0 ? n : BUDGET.pc; }
+export function budget() { return budgetNow; }
+export function weight(map, extra = null) {
+  const its = extra ? map.items.concat([extra]) : map.items;
+  const types = new Set();
+  let w = WEIGHT.ROOM;
+  for (const q of its) { types.add(q.t); w += WEIGHT.W[q.t] != null ? WEIGHT.W[q.t] : WEIGHT.DEF; }
+  return Math.round(w + types.size * WEIGHT.TYPE);
+}
+// 새 물건 o 를 더하면 예산을 넘나? (끌어 옮기기에는 쓰지 않는다: 무게가 그대로다)
+export function tooHeavy(map, o) { return weight(map, o) > budgetNow ? '너무 무거워요 — 더 놓으면 화면이 버벅여요 (무거운 것을 조금 빼 보세요)' : ''; }
+
 // 물건 o 를 놓을 수 있나? (skip = 자기 자신). 막히면 이유 문자열, 되면 ''
 export function itemBlocked(map, o, skip = null) {
   const def = CAT && CAT.IB[o.t]; if (!def) return '모르는 물건';
@@ -320,7 +343,7 @@ export function autoFill(map, rnd = Math.random) {
     const def = CAT.IB[t]; if (!def) return false;
     let it = { t, x: snap(x), z: snap(z), r: rot4(r) };
     if (def.wall) { const w = snapWall(map, def, x, z, nearestWall(map, x, z, winSide(map))); it = { t, x: w.x, z: w.z, r: w.r }; }
-    if (itemBlocked(map, it)) return false;
+    if (itemBlocked(map, it) || tooHeavy(map, it)) return false;
     map.items.push(it); return true;
   };
   // 1) 가운데 줄: 탁자 + 자리

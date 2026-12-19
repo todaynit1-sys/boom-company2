@@ -298,7 +298,7 @@ function resetPlayer() {
 // ================================================================ floors
 const SMALL_CAST = new Set(['keyboard', 'binders', 'phone', 'calendar', 'penCup', 'plantSmall', 'mug', 'paperStack', 'mouse', 'laptop', 'icedCoffee', 'hotCoffee', 'cupStack']);
 // props with set() states that may still be drawn through the instanced batch while untouched
-const BATCH_SET = new Set(['car', 'gate', 'barrierGate', 'coffeeTray']);
+const BATCH_SET = new Set(['car', 'gate', 'barrierGate', 'coffeeTray', 'blackboard', 'lockers', 'labBench', 'servingCounter', 'basketHoop']); // (뒤 다섯: 내 맵 만들기 학교 · 체육관 구조물)
 function getFloor(kind) {
   if (!FLOOR_BY_ID[kind]) kind = 'office';
   if (G.floors[kind]) return G.floors[kind];

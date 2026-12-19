@@ -254,6 +254,30 @@ export default async ({ ev, shot, log, sleep, send, step, W, H }) => {
   expect(where.tot > 0 && where.ok / where.tot >= 0.85, `items stand where they were put: ${where.ok}/${where.tot}`);
   expect(where.npcs === where.people && where.size[0] === map.w && where.size[1] === map.d, 'people + room size match');
   expect(Math.abs(where.spawn[0] - map.spawn.x) < 0.6 && Math.abs(where.spawn[1] - map.spawn.z) < 0.6, 'player starts on the start mark');
+  // 그리기 호출 ↔ 꾸미기 화면 무게 어림 (네 방향 최대)
+  const calls = [];
+  for (const yaw of [0, Math.PI / 2, Math.PI, -Math.PI / 2]) { await ev(`__ppg.look(${yaw}, 0.32)`); await step(1); calls.push((await ev('__ppg.render()')).calls); }
+  log('draw calls', JSON.stringify({ calls, max: Math.max(...calls), weight: await ev('__ppg.custom.cm.weight(__ppg.custom.map)'), budget: await ev('__ppg.custom.cm.budget()') }));
+  // 창: 창 달린 테마(회사)면 창 줄 + 밖으로 존이 있고, 창 쪽으로 세게 날린 물건은 유리를 깨고 '밖으로' 나간다 (기존 층과 같은 toys 경로)
+  const win = await ev(`(() => { const F = __ppg.G.S.F; return { windows: F.windows.map((W) => ({ axis: W.axis, at: W.at, side: W.side, bays: W.bays.length, y0: W.y0, y1: W.y1 })), outZones: F.outZones.length }; })()`);
+  log('windows', JSON.stringify(win));
+  expect(win.windows.length >= 1 && win.outZones >= 1, 'custom office room has a window row + out zone');
+  const outRes = await ev(`(() => {
+    const S = __ppg.G.S, W = S.F.windows[0]; if (!W) return { err: 'no window' };
+    const bay = W.bays[Math.floor(W.bays.length / 2)];
+    const r = S.phys.records.find((q) => !q.removed && !q.fixed && !q.out && ['box', 'trashcan', 'chair', 'plant', 'cone', 'stool'].includes(q.type))
+      || S.phys.records.find((q) => !q.removed && !q.fixed && !q.out);
+    if (!r) return { err: 'no record' };
+    const b = r.body, inside = -W.side * 1.2;
+    if (W.axis === 'z') b.position.set(bay.x, (W.y0 + W.y1) / 2, W.at + inside); else b.position.set(W.at + inside, (W.y0 + W.y1) / 2, bay.z);
+    b.velocity.set(W.axis === 'x' ? W.side * 14 : 0, 2, W.axis === 'z' ? W.side * 14 : 0); b.wakeUp(); r.energized = S.phys.time + 3; // (던진 것 표시: 던지기와 같다)
+    window.__outRec = r; return { id: r.id, type: r.type };
+  })()`);
+  await step(40);
+  const outAfter = await ev('(() => { const r = window.__outRec; const W = __ppg.G.S.F.windows[0]; return r ? { out: !!r.out, broken: W ? W.bays.filter((b) => !b.intact).length : -1 } : null; })()');
+  log('window throw', JSON.stringify(outRes), JSON.stringify(outAfter));
+  expect(outAfter && outAfter.out && outAfter.broken >= 1, 'thrown thing breaks the pane and goes out the window');
+  // (사람: 날아가는 사람은 main.keepNpcIn 이 F.outZones 로 창 앞에서 멈춘다 — 기존 층과 같은 windowRow · outZones 를 쓰므로 위 구조 확인으로 갈음)
   const fighters = await ev('__ppg.state().fighters');
   log('fighters', JSON.stringify(fighters));
   const m0 = (await ev('__ppg.state()')).money;
