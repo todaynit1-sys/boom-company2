@@ -1,0 +1,479 @@
+// 회사 뿌개기 — 내 맵 만들기: 맵 자료(검사 · 저장 · 링크) → 층 spec.
+// DOM 은 만지지 않는다 (편집 화면은 editor.js, 놀이는 main.js 가 registerFloor(toSpec(map)) 로 탄다).
+//
+// 맵 자료 (v1)
+//   { v:1, name:'우리 반', theme:'school', w:16, d:12,
+//     items:[{ t:'desk', x:1.5, z:-2, r:0 }],                              t = catalog ITEMS id, r = 90° 단위 (0~3)
+//     people:[{ p:'workerM1', x:0, z:3, r:0, role:'worker'|'mid'|'boss', name:'' }],
+//     spawn:{ x:0, z:5, r:3.14 } }                                          spawn.r = 라디안 (주인공이 보는 쪽)
+// 좌표: 방 한가운데가 (0, 0), x 동쪽, z 남쪽(평면도 아래), 0.25 m 격자. 바닥 물건 (x, z) = 자리 한가운데,
+// 벽 물건 (wall:true) (x, z) = 벽면 위의 점 (ctx.prop 의 벽 규칙 그대로), r = 방 쪽을 보는 방향.
+//
+// 링크로 받은 맵은 믿을 수 없는 자료: 언제나 validate() 를 거친다. 이름은 화면에 textContent 로만 쓴다.
+
+const PI = Math.PI;
+export const LIMITS = { wMin: 10, wMax: 24, dMin: 8, dMax: 18, items: 150, people: 12, boss: 1, mid: 2, name: 12, pname: 8 };
+export const SIZES = [
+  { id: 's', name: '작게', w: 12, d: 9 },
+  { id: 'm', name: '보통', w: 16, d: 12 },
+  { id: 'l', name: '크게', w: 22, d: 16 },
+];
+export const ROLES = [
+  { id: 'worker', name: '직원' },
+  { id: 'mid', name: '중간보스' },
+  { id: 'boss', name: '보스' },
+];
+const GRID = 0.25;
+const SPAWN_R = 1.0;   // 시작 위치 둘레는 비워 둔다
+const LOOSE = 0.12;    // 겹침 여유 (자리 가장자리끼리 이만큼은 겹쳐도 된다)
+const P_R = 0.3;       // 사람 하나가 차지하는 반지름
+const STORE = 'ppg.maps';
+export const SLOTS = 3;
+export const LINK_MAX = 6000;
+
+// ---------------------------------------------------------------- 물건 목록 (B 의 catalog.js, 없으면 임시 목록)
+const FALLBACK = (() => {
+  const P = [
+    { preset: 'workerM1', label: '직원', role: 'worker' }, { preset: 'workerF1', label: '직원', role: 'worker' },
+    { preset: 'glasses', label: '팀장', role: 'worker' }, { preset: 'boss', label: '부장님', role: 'boss' },
+  ];
+  const ITEMS = [
+    { id: 'desk', name: '책상', cat: '가구', w: 1.75, d: 0.75, themes: 'all', col: '#d8b88a' },
+    { id: 'chair', name: '의자', cat: '가구', w: 0.75, d: 0.75, themes: 'all', col: '#3a3d45' },
+    { id: 'monitor', name: '모니터', cat: '전자', w: 0.75, d: 0.25, themes: 'all', col: '#2b2d33' },
+    { id: 'printer', name: '복합기', cat: '전자', w: 0.75, d: 0.75, themes: 'all', col: '#e9e9e6' },
+    { id: 'cabinet', name: '서랍장', cat: '가구', w: 0.5, d: 0.75, themes: 'all', col: '#bfc2c6' },
+    { id: 'plant', name: '화분', cat: '장식', w: 0.75, d: 0.75, themes: 'all', col: '#4f9a4a' },
+    { id: 'trashcan', name: '휴지통', cat: '장식', w: 0.5, d: 0.5, themes: 'all', col: '#8f949b' },
+    { id: 'box', name: '상자', cat: '장식', w: 0.5, d: 0.5, themes: 'all', col: '#c49a63' },
+    { id: 'vending', name: '자판기', cat: '전자', w: 1, d: 0.75, themes: 'all', col: '#c8383c' },
+  ];
+  const THEMES = [{ id: 'office', name: '회사', sub: '늘 다니던 사무실', light: 'indoor', music: 'office', stepSfx: 'stepCarpet', windows: false, people: P }];
+  THEMES[0].items = ITEMS.map((i) => i.id);
+  function drawIcon(c, id, S) {
+    const it = ITEMS.find((i) => i.id === id); if (!it) return;
+    const m = Math.max(it.w, it.d), sc = (S * 0.84) / m, w = Math.max(it.w * sc, S * 0.3), h = Math.max(it.d * sc, S * 0.3);
+    c.fillStyle = it.col; c.fillRect((S - w) / 2, (S - h) / 2, w, h);
+  }
+  return { THEMES, ITEMS, CATS: ['가구', '전자', '장식', '구조물', '놀거리'], drawIcon };
+})();
+
+let CAT = null;
+// 물건 목록을 한 번 읽는다 (동적 import: catalog.js 가 깨져 있어도 게임은 뜬다)
+export async function loadCatalog() {
+  if (CAT) return CAT;
+  let m = null;
+  try { m = await import('./catalog.js'); } catch (e) { console.warn('[custom] catalog.js 를 못 읽어 임시 목록을 씁니다', e); }
+  const ok = m && Array.isArray(m.THEMES) && m.THEMES.length && Array.isArray(m.ITEMS) && m.ITEMS.length;
+  const src = ok ? m : FALLBACK;
+  const ITEMS = src.ITEMS.filter((it) => it && typeof it.id === 'string' && it.w > 0 && it.d > 0);
+  const THEMES = src.THEMES.filter((t) => t && typeof t.id === 'string');
+  const IB = Object.fromEntries(ITEMS.map((it) => [it.id, it]));
+  for (const t of THEMES) {
+    if (!Array.isArray(t.items)) t.items = ITEMS.filter((it) => it.themes === 'all' || (Array.isArray(it.themes) && it.themes.includes(t.id))).map((it) => it.id);
+    t.items = t.items.filter((id) => IB[id]);
+    if (!Array.isArray(t.people) || !t.people.length) t.people = FALLBACK.THEMES[0].people;
+  }
+  CAT = {
+    THEMES, ITEMS, IB, TB: Object.fromEntries(THEMES.map((t) => [t.id, t])),
+    CATS: Array.isArray(src.CATS) ? src.CATS : FALLBACK.CATS,
+    drawIcon: typeof src.drawIcon === 'function' ? src.drawIcon : FALLBACK.drawIcon,
+    fallback: !ok,
+  };
+  return CAT;
+}
+export const catalog = () => CAT;
+// 테마의 사람 목록에서 preset 이 같은 첫 사람 (look · label 을 가져온다)
+export function personDef(theme, preset) { return (theme && theme.people || []).find((q) => q.preset === preset) || null; }
+const PRESET_OK = new Set(['boss', 'barista', 'workerM1', 'workerM2', 'workerF1', 'workerF2', 'chubby', 'glasses']);
+
+// ---------------------------------------------------------------- 이름 (ui.js cleanName 과 같은 규칙: 보이지 않는 글자 · 꺾쇠 빼고, 공백 하나로)
+const BAD_CP = (c) => c < 32 || (c >= 0x7f && c <= 0x9f) || (c >= 0x200b && c <= 0x200f) || (c >= 0x2028 && c <= 0x202e) || (c >= 0x2066 && c <= 0x2069) || c === 0xfeff || c === 60 || c === 62;
+export function cleanText(s, max) {
+  const t = Array.from(String(s == null ? '' : s).slice(0, 400)).filter((ch) => !BAD_CP(ch.codePointAt(0))).join('').replace(/\s+/g, ' ').trim();
+  return Array.from(t).slice(0, max).join('').trim();
+}
+
+// ---------------------------------------------------------------- 자리 (평면도와 3D 가 같은 계산을 쓴다)
+const num = (v, def = 0) => { const n = Number(v); return Number.isFinite(n) ? n : def; };
+const snap = (v, g = GRID) => Math.round(v / g) * g;
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+export const rot4 = (r) => (((Math.round(num(r)) % 4) + 4) % 4);
+// 벽 물건: 붙은 벽 → 방 쪽을 보는 r (north = z −, r 0 은 +z 를 본다)
+const WALL_R = { north: 0, west: 1, south: 2, east: 3 };
+const R_WALL = ['north', 'west', 'south', 'east'];
+// 어느 벽에 붙일지: 가장 가까운 벽 (창이 있는 벽은 뺀다)
+export function nearestWall(map, x, z, noWall = null) {
+  const hw = map.w / 2, hd = map.d / 2;
+  const c = [['north', z + hd], ['south', hd - z], ['west', x + hw], ['east', hw - x]].filter(([s]) => s !== noWall);
+  c.sort((a, b) => a[1] - b[1]);
+  return c[0][0];
+}
+// 벽 물건을 벽 위의 점으로 (along 은 벽을 따라가는 좌표, 물건 폭만큼 안쪽으로)
+export function snapWall(map, it, x, z, side) {
+  const hw = map.w / 2, hd = map.d / 2, half = it.w / 2;
+  if (side === 'north' || side === 'south') return { x: clamp(snap(x), -hw + half, hw - half), z: side === 'north' ? -hd : hd, r: WALL_R[side] };
+  return { x: side === 'west' ? -hw : hw, z: clamp(snap(z), -hd + half, hd - half), r: WALL_R[side] };
+}
+// 바닥 자리 사각형 (가운데 cx, cz · 반폭 hx, hz) — 벽 물건은 벽에서 방 쪽으로 d/2 들어온 곳
+export function footprint(def, o) {
+  const r = rot4(o.r), odd = r % 2 === 1;
+  const hx = (odd ? def.d : def.w) / 2, hz = (odd ? def.w : def.d) / 2;
+  if (!def.wall) return { cx: o.x, cz: o.z, hx, hz };
+  const n = [[0, 1], [1, 0], [0, -1], [-1, 0]][r]; // 방 쪽 (r 0: +z)
+  return { cx: o.x + n[0] * def.d / 2, cz: o.z + n[1] * def.d / 2, hx, hz };
+}
+const overlap = (a, b, pad = LOOSE) => Math.abs(a.cx - b.cx) < a.hx + b.hx - pad && Math.abs(a.cz - b.cz) < a.hz + b.hz - pad;
+const rectCircle = (a, x, z, r) => { const dx = Math.max(Math.abs(x - a.cx) - a.hx, 0), dz = Math.max(Math.abs(z - a.cz) - a.hz, 0); return dx * dx + dz * dz < r * r; };
+export function inRoom(map, f, pad = 0.01) { return Math.abs(f.cx) + f.hx <= map.w / 2 + pad && Math.abs(f.cz) + f.hz <= map.d / 2 + pad; }
+
+// 물건 o 를 놓을 수 있나? (skip = 자기 자신). 막히면 이유 문자열, 되면 ''
+export function itemBlocked(map, o, skip = null) {
+  const def = CAT && CAT.IB[o.t]; if (!def) return '모르는 물건';
+  const f = footprint(def, o);
+  if (!inRoom(map, f)) return '방 밖이에요';
+  if (def.wall && winSide(map) && R_WALL[rot4(o.r)] === winSide(map)) return '창이 있는 벽이에요';
+  if (!def.wall && rectCircle(f, map.spawn.x, map.spawn.z, SPAWN_R)) return '시작 위치 둘레는 비워 둬요';
+  for (const q of map.items) {
+    if (q === skip || q === o) continue;
+    const qd = CAT.IB[q.t]; if (!qd) continue;
+    if (!!qd.wall !== !!def.wall) continue; // 벽 물건은 벽 물건끼리만
+    if (overlap(f, footprint(qd, q))) return '다른 물건과 겹쳐요';
+  }
+  if (!def.wall) for (const p of map.people) if (p !== skip && rectCircle(f, p.x, p.z, P_R)) return '사람과 겹쳐요';
+  return '';
+}
+export function personBlocked(map, p, skip = null) {
+  const m = P_R + 0.05;
+  if (Math.abs(p.x) > map.w / 2 - m || Math.abs(p.z) > map.d / 2 - m) return '방 밖이에요';
+  if (Math.hypot(p.x - map.spawn.x, p.z - map.spawn.z) < SPAWN_R) return '시작 위치 둘레는 비워 둬요';
+  for (const q of map.items) { const d = CAT.IB[q.t]; if (d && !d.wall && rectCircle(footprint(d, q), p.x, p.z, P_R)) return '물건과 겹쳐요'; }
+  for (const q of map.people) if (q !== p && q !== skip && Math.hypot(q.x - p.x, q.z - p.z) < P_R * 2) return '다른 사람과 겹쳐요';
+  return '';
+}
+export function spawnBlocked(map, s) {
+  const m = 0.5;
+  if (Math.abs(s.x) > map.w / 2 - m || Math.abs(s.z) > map.d / 2 - m) return '방 밖이에요';
+  for (const q of map.items) { const d = CAT.IB[q.t]; if (d && !d.wall && rectCircle(footprint(d, q), s.x, s.z, SPAWN_R)) return '물건이 가까워요'; }
+  for (const p of map.people) if (Math.hypot(p.x - s.x, p.z - s.z) < SPAWN_R) return '사람이 가까워요';
+  return '';
+}
+// 창 (테마가 창을 원하면 그 벽: 기본 north)
+export function winSide(map) {
+  const th = CAT && CAT.TB[map.theme];
+  if (!th || !th.windows) return null;
+  const s = th.window && th.window.side;
+  return s === 'south' || s === 'west' || s === 'east' ? s : 'north';
+}
+
+// ---------------------------------------------------------------- 검사: 무엇을 받아도 안전한 맵을 돌려준다
+export function blankMap(themeId, sizeId = 'm', name = '') {
+  const th = (CAT && (CAT.TB[themeId] || CAT.THEMES[0])) || { id: 'office' };
+  const sz = SIZES.find((s) => s.id === sizeId) || SIZES[1];
+  return { v: 1, name: cleanText(name, LIMITS.name) || '내 맵', theme: th.id, w: sz.w, d: sz.d, items: [], people: [], spawn: { x: 0, z: sz.d / 2 - 1.5, r: PI } };
+}
+export function validate(raw) {
+  if (!CAT) throw new Error('loadCatalog() 먼저');
+  const o = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {};
+  const th = CAT.TB[typeof o.theme === 'string' ? o.theme : ''] || CAT.THEMES[0];
+  const half = (v, a, b, def) => clamp(Math.round(num(v, def) * 2) / 2, a, b);
+  const map = {
+    v: 1, name: cleanText(o.name, LIMITS.name) || '내 맵', theme: th.id,
+    w: half(o.w, LIMITS.wMin, LIMITS.wMax, 16), d: half(o.d, LIMITS.dMin, LIMITS.dMax, 12),
+    items: [], people: [], spawn: null,
+  };
+  // 시작 위치 (먼저: 물건이 그 둘레를 비운다)
+  const s = o.spawn && typeof o.spawn === 'object' ? o.spawn : {};
+  let sr = num(s.r, PI); sr = Math.round((((sr % (2 * PI)) + 2 * PI) % (2 * PI)) / (PI / 2)) * (PI / 2); if (sr > PI + 1e-6) sr -= 2 * PI;
+  map.spawn = { x: clamp(snap(num(s.x, 0)), -map.w / 2 + 0.5, map.w / 2 - 0.5), z: clamp(snap(num(s.z, map.d / 2 - 1.5)), -map.d / 2 + 0.5, map.d / 2 - 0.5), r: +sr.toFixed(2) };
+  // 물건: 모르는 type · 숫자가 아닌 좌표 · 방 밖 · 겹침 · 150개 넘침은 버린다
+  const src = Array.isArray(o.items) ? o.items.slice(0, 2000) : [];
+  for (const q of src) {
+    if (map.items.length >= LIMITS.items) break;
+    if (!q || typeof q !== 'object') continue;
+    const def = typeof q.t === 'string' ? CAT.IB[q.t] : null; if (!def) continue;
+    const x = Number(q.x), z = Number(q.z);
+    if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > map.w / 2 + 0.01 || Math.abs(z) > map.d / 2 + 0.01) continue;
+    let it = { t: def.id, x: snap(x), z: snap(z), r: rot4(q.r) };
+    if (def.wall) { const w = snapWall(map, def, x, z, nearestWall(map, x, z, winSide(map))); it = { t: def.id, x: w.x, z: w.z, r: w.r }; }
+    if (itemBlocked(map, it)) continue;
+    map.items.push(it);
+  }
+  // 사람: 아는 얼굴만, 12명까지, 보스 1 · 중간보스 2 넘치면 직원으로
+  const ps = Array.isArray(o.people) ? o.people.slice(0, 200) : [];
+  let nb = 0, nm = 0;
+  for (const q of ps) {
+    if (map.people.length >= LIMITS.people) break;
+    if (!q || typeof q !== 'object') continue;
+    const p = typeof q.p === 'string' && (personDef(th, q.p) || PRESET_OK.has(q.p)) ? q.p : null; if (!p) continue;
+    const x = Number(q.x), z = Number(q.z);
+    if (!Number.isFinite(x) || !Number.isFinite(z)) continue;
+    let role = q.role === 'boss' || q.role === 'mid' ? q.role : 'worker';
+    if (role === 'boss' && nb >= LIMITS.boss) role = 'worker';
+    if (role === 'mid' && nm >= LIMITS.mid) role = 'worker';
+    const it = { p, x: snap(x), z: snap(z), r: rot4(q.r), role, name: cleanText(q.name, LIMITS.pname) };
+    if (personBlocked(map, it)) continue;
+    if (role === 'boss') nb++; if (role === 'mid') nm++;
+    map.people.push(it);
+  }
+  return map;
+}
+export const counts = (map) => ({ items: map.items.length, people: map.people.length, boss: map.people.filter((p) => p.role === 'boss').length, mid: map.people.filter((p) => p.role === 'mid').length });
+
+// ---------------------------------------------------------------- 저장 (칸 3개)
+export function loadSlots() {
+  const out = new Array(SLOTS).fill(null);
+  try {
+    const a = JSON.parse(localStorage.getItem(STORE) || 'null');
+    if (Array.isArray(a)) for (let i = 0; i < SLOTS; i++) if (a[i] && typeof a[i] === 'object') { try { out[i] = validate(a[i]); } catch (e) { out[i] = null; } }
+  } catch (e) { /* 저장소를 못 쓰면 빈 칸 */ }
+  return out;
+}
+export function saveSlot(i, map) {
+  if (!(i >= 0 && i < SLOTS)) return false;
+  const a = loadSlots(); a[i] = validate(map);
+  try { localStorage.setItem(STORE, JSON.stringify(a)); return true; } catch (e) { return false; }
+}
+export function clearSlot(i) {
+  const a = loadSlots(); a[i] = null;
+  try { localStorage.setItem(STORE, JSON.stringify(a)); return true; } catch (e) { return false; }
+}
+
+// ---------------------------------------------------------------- 링크: 짧은 배열 → deflate-raw → base64url (#m=…)
+// 압축을 못 하는 브라우저면 'j' + 그냥 base64url, 압축한 것은 'z' + …
+function pack(map) {
+  const q = (v) => Math.round(v / GRID);
+  return [1, map.name, map.theme, map.w * 2, map.d * 2,
+    map.items.map((it) => [it.t, q(it.x), q(it.z), it.r]),
+    map.people.map((p) => { const a = [p.p, q(p.x), q(p.z), p.r, p.role === 'boss' ? 2 : p.role === 'mid' ? 1 : 0]; if (p.name) a.push(p.name); return a; }),
+    [q(map.spawn.x), q(map.spawn.z), Math.round(map.spawn.r / (PI / 2))]];
+}
+function unpack(a) {
+  if (!Array.isArray(a) || a[0] !== 1) return null;
+  const g = (v) => num(v, NaN) * GRID;
+  const sp = Array.isArray(a[7]) ? a[7] : [];
+  return {
+    v: 1, name: a[1], theme: a[2], w: num(a[3]) / 2, d: num(a[4]) / 2,
+    items: (Array.isArray(a[5]) ? a[5] : []).slice(0, 2000).map((it) => (Array.isArray(it) ? { t: it[0], x: g(it[1]), z: g(it[2]), r: it[3] } : null)),
+    people: (Array.isArray(a[6]) ? a[6] : []).slice(0, 200).map((p) => (Array.isArray(p) ? { p: p[0], x: g(p[1]), z: g(p[2]), r: p[3], role: p[4] === 2 ? 'boss' : p[4] === 1 ? 'mid' : 'worker', name: p[5] } : null)),
+    spawn: { x: g(sp[0]), z: g(sp[1]), r: num(sp[2], 2) * (PI / 2) },
+  };
+}
+const b64u = (bytes) => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''); };
+const unb64u = (s) => { const b = atob(s.replace(/-/g, '+').replace(/_/g, '/')); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; };
+async function pipe(bytes, stream, cap = 1 << 20) {
+  const rd = new Blob([bytes]).stream().pipeThrough(stream).getReader();
+  const parts = []; let n = 0;
+  for (;;) {
+    const { done, value } = await rd.read();
+    if (done) break;
+    n += value.length; if (n > cap) { try { rd.cancel(); } catch (e) { /* 무시 */ } throw new Error('too big'); }
+    parts.push(value);
+  }
+  const out = new Uint8Array(n); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+  return out;
+}
+export async function encodeMap(map) {
+  const bytes = new TextEncoder().encode(JSON.stringify(pack(map)));
+  if (typeof CompressionStream === 'function') {
+    try { return 'z' + b64u(await pipe(bytes, new CompressionStream('deflate-raw'))); } catch (e) { /* 아래로 */ }
+  }
+  return 'j' + b64u(bytes);
+}
+// 망가진 문자열이면 null (예외를 던지지 않는다)
+export async function decodeMap(code) {
+  try {
+    const s = String(code || '').trim();
+    if (s.length < 2 || s.length > 40000 || !/^[zj][A-Za-z0-9_-]+$/.test(s)) return null;
+    let bytes = unb64u(s.slice(1));
+    if (s[0] === 'z') { if (typeof DecompressionStream !== 'function') return null; bytes = await pipe(bytes, new DecompressionStream('deflate-raw'), 400000); }
+    const a = JSON.parse(new TextDecoder().decode(bytes));
+    const raw = unpack(a);
+    return raw ? validate(raw) : null;
+  } catch (e) { return null; }
+}
+export function linkFor(code) { return location.origin + location.pathname.replace(/tools\/[^/]*$/, '') + '#m=' + code; }
+// 주소의 #m=… (debug 같은 다른 조각과 & 로 함께 올 수 있다)
+export function codeFromHash(h = location.hash) {
+  for (const part of String(h || '').replace(/^#/, '').split('&')) if (part.startsWith('m=')) return part.slice(2);
+  return null;
+}
+export function dropHashCode() {
+  const rest = String(location.hash || '').replace(/^#/, '').split('&').filter((p) => p && !p.startsWith('m='));
+  try { history.replaceState(null, '', location.pathname + location.search + (rest.length ? '#' + rest.join('&') : '')); } catch (e) { /* 무시 */ }
+}
+
+// ---------------------------------------------------------------- 자동으로 채우기 (테마에 맞게 그럴듯하게)
+// 가운데: 테마의 "탁자" 물건으로 줄 맞춰 (의자 · 둥근 의자 곁들여), 벽: 큰 가구 · 기계, 남은 곳: 작은 장식. 사람 몇 명.
+const TABLES = ['desk', 'grilltable', 'meetingTable', 'deskL', 'roundTable'];
+const SEATS = { desk: 'chair', grilltable: 'stool', meetingTable: 'chair', roundTable: 'cafeChair' };
+export function autoFill(map, rnd = Math.random) {
+  const th = CAT.TB[map.theme] || CAT.THEMES[0];
+  const ids = th.items.filter((id) => CAT.IB[id]);
+  const has = (id) => ids.includes(id);
+  const pick = (a) => a[(rnd() * a.length) | 0];
+  const hw = map.w / 2, hd = map.d / 2;
+  const tryItem = (t, x, z, r) => {
+    if (map.items.length >= LIMITS.items) return false;
+    const def = CAT.IB[t]; if (!def) return false;
+    let it = { t, x: snap(x), z: snap(z), r: rot4(r) };
+    if (def.wall) { const w = snapWall(map, def, x, z, nearestWall(map, x, z, winSide(map))); it = { t, x: w.x, z: w.z, r: w.r }; }
+    if (itemBlocked(map, it)) return false;
+    map.items.push(it); return true;
+  };
+  // 1) 가운데 줄: 탁자 + 자리
+  const table = TABLES.find((t) => has(t));
+  if (table) {
+    const def = CAT.IB[table], seat = SEATS[table] && has(SEATS[table]) ? SEATS[table] : has('chair') ? 'chair' : has('stool') ? 'stool' : null;
+    const sw = def.w + 0.75, sd = def.d + (seat ? 1.6 : 0.9);
+    const nx = Math.max(1, Math.floor((map.w - 4) / sw)), nz = Math.max(1, Math.floor((map.d - 4.5) / sd));
+    const x0 = -((nx - 1) * sw) / 2, z0 = -hd + 2.2 + def.d / 2;
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      if (rnd() < 0.12) continue; // 군데군데 빈자리
+      const x = x0 + i * sw, z = z0 + j * sd;
+      if (!tryItem(table, x, z, 0)) continue;
+      if (seat) tryItem(seat, x + (rnd() - 0.5) * 0.4, z + def.d / 2 + 0.55, 2);
+      // 탁자 위 대신 옆에 작은 것 하나쯤 (모니터 · 노트북은 책상 앞쪽 바닥이 아니라 책상 위가 어울리지만 겹침 규칙상 옆에)
+    }
+  }
+  // 2) 벽 쪽: 큰 가구 · 기계 (방 쪽을 보게)
+  const tall = ids.filter((id) => { const d = CAT.IB[id]; return !d.wall && !TABLES.includes(id) && (d.cat === '구조물' || d.cat === '전자' || (d.cat === '가구' && Math.max(d.w, d.d) >= 1)) && Math.max(d.w, d.d) >= 0.75; });
+  const sides = ['north', 'south', 'west', 'east'].filter((s) => s !== winSide(map));
+  const nWall = Math.round((map.w + map.d) / 3);
+  for (let k = 0; k < nWall * 3 && tall.length; k++) {
+    const t = pick(tall), def = CAT.IB[t], side = pick(sides);
+    const r = WALL_R[side], odd = r % 2 === 1, hz = (odd ? def.w : def.d) / 2, hx = (odd ? def.d : def.w) / 2;
+    let x, z;
+    if (side === 'north' || side === 'south') { x = (rnd() * 2 - 1) * (hw - hx - 0.2); z = side === 'north' ? -hd + hz : hd - hz; }
+    else { z = (rnd() * 2 - 1) * (hd - hz - 0.2); x = side === 'west' ? -hw + hx : hw - hx; }
+    tryItem(t, x, z, r);
+    if (map.items.filter((q) => tall.includes(q.t)).length >= nWall) break;
+  }
+  // 3) 벽에 거는 것 몇 개
+  const wall = ids.filter((id) => CAT.IB[id].wall);
+  for (let k = 0; k < 4 && wall.length; k++) tryItem(pick(wall), (rnd() * 2 - 1) * hw, (rnd() * 2 - 1) * hd, 0);
+  // 4) 작은 것 흩뿌리기 (장식 · 놀거리 · 작은 전자)
+  const small = ids.filter((id) => { const d = CAT.IB[id]; return !d.wall && !TABLES.includes(id) && Math.max(d.w, d.d) <= 1; });
+  const want = Math.round(map.w * map.d / 9);
+  for (let k = 0; k < want * 4 && small.length; k++) {
+    if (map.items.length >= LIMITS.items) break;
+    tryItem(pick(small), (rnd() * 2 - 1) * (hw - 0.5), (rnd() * 2 - 1) * (hd - 0.5), (rnd() * 4) | 0);
+    if (k > want * 1.5 && map.items.length > want * 2) break;
+  }
+  // 5) 사람: 보스 1, 중간보스 1, 직원 몇
+  const pp = th.people || [];
+  const wantP = clamp(Math.round(map.w * map.d / 40), 3, 8);
+  if (pp.length && map.people.length < wantP) {
+    const c = counts(map);
+    const bossDef = pp.find((q) => q.role === 'boss'), midDef = pp.find((q) => q.rank === 'mid') || pp.find((q) => q.role !== 'boss');
+    const plan = [];
+    if (bossDef && !c.boss) plan.push([bossDef, 'boss']);
+    if (midDef && !c.mid) plan.push([midDef, 'mid']);
+    const workers = pp.filter((q) => q.role !== 'boss');
+    while (plan.length + map.people.length < wantP && workers.length) plan.push([pick(workers), 'worker']);
+    for (const [def, role] of plan) {
+      for (let k = 0; k < 40; k++) {
+        const p = { p: def.preset, x: snap((rnd() * 2 - 1) * (hw - 1)), z: snap((rnd() * 2 - 1) * (hd - 1)), r: (rnd() * 4) | 0, role, name: '' };
+        if (!personBlocked(map, p)) { map.people.push(p); break; }
+      }
+    }
+  }
+  return map;
+}
+
+// ---------------------------------------------------------------- 놀이: 맵 → 층 spec (js/floors/README.md 계약)
+const DESKY = new Set(['desk', 'deskL', 'meetingTable', 'roundTable', 'grilltable', 'podium', 'ceoDesk']);
+export function toSpec(mapIn) {
+  const map = validate(mapIn);
+  const th = CAT.TB[map.theme] || CAT.THEMES[0];
+  const H = num(th.h, 3);
+  const W = map.w, D = map.d, hw = W / 2, hd = D / 2;
+  const side = winSide(map);
+  const spec = {
+    id: 'custom', label: '내 맵', key: null, name: map.name, sub: th.name || '', outside: true, custom: true,
+    size: { w: W, d: D, h: H },
+    light: th.light || 'indoor', music: th.music || 'office', stepSfx: th.stepSfx || 'step',
+    challenges: [],
+    map,
+    build(ctx) {
+      const { M } = ctx;
+      let ro = {};
+      try { ro = (th.roomOpts && th.roomOpts(ctx)) || {}; } catch (e) { console.warn('[custom] roomOpts', e); }
+      ctx.room(Object.assign({}, ro, { w: W, d: D, h: H, elevators: false, skip: side ? [side] : [] }));
+      if (side) windowWall(ctx, side, W, D, H, ro.wall || M.wall());
+      // 물건 (하나가 잘못돼도 나머지는 선다)
+      const placed = [];
+      for (const it of map.items) {
+        const def = CAT.IB[it.t];
+        try {
+          const o = Object.assign({}, def.opts || {});
+          if (def.wall && o.y == null && def.y != null) o.y = def.y;
+          const sp = ctx.prop(it.t, it.x, it.z, it.r * PI / 2, o);
+          placed.push({ t: it.t, name: def.name, price: (sp && sp.prop && sp.prop.price) || 0, rec: !!(sp && sp.as !== 'decor' && sp.as !== 'sprinkler') });
+        } catch (e) { console.warn('[custom] 물건', it.t, e); }
+      }
+      // 사람
+      for (const p of map.people) {
+        const pd = personDef(th, p.p) || {};
+        const o = { rotY: p.r * PI / 2, anim: pd.anim || 'idle', role: p.role === 'boss' ? 'boss' : 'worker', variantSeed: 900 + map.people.indexOf(p) };
+        if (p.role === 'mid') o.rank = 'mid';
+        if (pd.look) o.look = pd.look;
+        o.label = p.name || (p.role === pd.role || (p.role === 'mid' && pd.rank === 'mid') ? pd.label : '') || '';
+        const lines = Array.isArray(pd.lines) ? pd.lines.slice(0, 4) : [];
+        if (p.name) lines.unshift(`${p.name}입니다~`);
+        if (lines.length) o.lines = lines;
+        try { ctx.npc(p.p, p.x, p.z, o); } catch (e) { console.warn('[custom] 사람', p.p, e); }
+      }
+      ctx.spawn(map.spawn.x, map.spawn.z, map.spawn.r);
+      for (const [x, z] of [[-hw + 1, -hd + 1], [hw - 1, -hd + 1], [-hw + 1, hd - 1], [hw - 1, hd - 1]]) ctx.hide(x, z);
+      // 첫 화면 카메라 대신: 시작 위치 뒤 위에서
+      const A = ctx.anchors, sx = map.spawn.x, sz = map.spawn.z, fy = Math.sin(map.spawn.r), fz = Math.cos(map.spawn.r);
+      A.titleCam = { pos: ctx.V(sx - fy * 3, 2.4, sz - fz * 3), look: ctx.V(sx + fy * 3, 0.8, sz + fz * 3) };
+      spec.challenges = makeChallenges(map, placed, !!side);
+    },
+    hooks: null,
+  };
+  return spec;
+}
+// 창이 있는 벽 (사무실 7층과 같은 짜임: 낮은 벽 + 창턱 + 윗벽 + 창틀 + 깨지는 유리 + 바깥 하늘)
+function windowWall(ctx, side, W, D, H, wallM) {
+  const { M } = ctx;
+  const along = side === 'north' || side === 'south';
+  const L = along ? W : D, half = L / 2;
+  const at = side === 'north' ? -D / 2 : side === 'south' ? D / 2 : side === 'west' ? -W / 2 : W / 2;
+  const out = side === 'north' || side === 'west' ? -1 : 1;
+  const bx = (len, h, th, a, y, off) => (along ? ctx.box(len, h, th, a.m, a.c, y, at + off * out, a.o) : ctx.box(th, h, len, a.m, at + off * out, y, a.c, a.o));
+  bx(L + 0.4, 0.78, 0.22, { m: wallM, c: 0, o: { collide: true } }, 0, 0.11);
+  bx(L + 0.4, 0.05, 0.3, { m: M.sill(), c: 0, o: {} }, 0.78, 0.05);
+  bx(L + 0.4, 0.45, 0.22, { m: wallM, c: 0, o: {} }, H - 0.45, 0.11);
+  const bays = Math.max(2, Math.round(L / 1.6)), bw = L / bays;
+  for (let i = 0; i <= bays; i++) bx(0.09, H - 0.45 - 0.83, 0.12, { m: M.alu(), c: -half + i * bw, o: { cast: false } }, 0.83, 0.02);
+  ctx.window({ axis: along ? 'z' : 'x', at: at + out * 0.06, side: out, from: -half, to: half, bays, y0: 0.83, y1: H - 0.5, label: '창밖으로!' });
+  const center = { north: PI, south: 0, west: -PI / 2, east: PI / 2 }[side];
+  try { ctx.sky('day', { radius: 40, y0: -10, h: 40, center, span: 2.6 }); } catch (e) { /* 하늘이 없어도 논다 */ }
+}
+// 도전과제 6개: 놓인 물건에서 (가장 많은 것 N개 부수기, 가장 비싼 것, 엎기, 창밖, 사람)
+function makeChallenges(map, placed, windows) {
+  const C = [], keys = new Set();
+  const add = (c) => { const k = c.kind + ':' + (c.type || c.role || '') + ':' + (c.n || 1); if (keys.has(k) || C.length >= 6) return; keys.add(k); C.push(Object.assign({ id: 'c' + (C.length + 1) }, c)); };
+  const recs = placed.filter((p) => p.rec);
+  const by = new Map();
+  for (const p of recs) { const e = by.get(p.t) || { t: p.t, name: p.name, n: 0, price: p.price }; e.n++; by.set(p.t, e); }
+  const common = [...by.values()].sort((a, b) => b.n - a.n || b.price - a.price);
+  const dear = recs.slice().sort((a, b) => b.price - a.price)[0];
+  if (common[0] && common[0].n >= 2) { const n = Math.min(common[0].n, Math.max(2, Math.round(common[0].n * 0.6))); add({ text: `${common[0].name} ${n}개 부수기`, kind: 'break', type: common[0].t, n, bonus: 80000 }); }
+  if (dear && dear.price > 0) add({ text: `제일 비싼 ${dear.name} 부수기`, kind: 'break', type: dear.t, n: 1, bonus: 100000 });
+  const boss = map.people.some((p) => p.role === 'boss');
+  if (boss) add({ text: '보스 기절시키기', kind: 'ko', role: 'boss', bonus: 90000 });
+  const flips = recs.filter((p) => DESKY.has(p.t)).length;
+  if (flips) add({ text: flips > 1 ? `탁자 ${Math.min(3, flips)}개 엎기` : '탁자 엎기', kind: 'flip', n: Math.min(3, flips), bonus: 60000 });
+  if (windows) add({ text: '창밖으로 3개 던지기', kind: 'out', n: 3, bonus: 70000 });
+  if (map.people.length) add({ text: `사람 ${Math.min(3, map.people.length)}명 날려 보내기`, kind: 'knock', n: Math.min(3, map.people.length), bonus: 50000 });
+  if (common[1] && common[1].n >= 2) add({ text: `${common[1].name} ${Math.min(common[1].n, 3)}개 날리기`, kind: 'hit', type: common[1].t, n: Math.min(common[1].n, 3), bonus: 50000 });
+  if (recs.length >= 3) add({ text: `아무거나 ${Math.min(10, recs.length)}개 부수기`, kind: 'break', n: Math.min(10, recs.length), bonus: 60000 });
+  if (recs.length >= 2) add({ text: `아무거나 ${Math.min(15, recs.length)}개 날리기`, kind: 'hit', n: Math.min(15, recs.length), bonus: 40000 });
+  add({ text: '필살기 쓰기', kind: 'count', key: 'special', bonus: 40000 });
+  if (map.people.length > 1) add({ text: '사람 2명 기절시키기', kind: 'ko', n: 2, bonus: 70000 });
+  if (recs.length) add({ text: '아무거나 하나 부수기', kind: 'break', n: 1, bonus: 20000 });
+  return C;
+}

@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@500;700;900&display=swap">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="css/style.css?v=11">
+<link rel="stylesheet" href="css/style.css?v=12">
 <script type="importmap">
 {
   "imports": {
@@ -137,6 +137,7 @@
             <button type="button" data-free="street"><i>밖</i>거리</button>
           </div>
         </div>
+        <button type="button" class="mbtn m-custom" id="t-custom"><b>내 맵 만들기</b><small>배경을 고르고 직접 꾸며서 부수기</small></button>
       </div>
       <div class="t-opts">
         <div class="t-row">
@@ -202,6 +203,7 @@
         <button type="button" class="btn primary" id="p-resume">계속하기</button>
         <button type="button" class="btn" id="p-skip" hidden>할 일 하나 건너뛰기</button>
         <button type="button" class="btn warn" id="p-quit">그만두고 청구서 받기</button>
+        <button type="button" class="btn" id="p-edit" hidden>꾸미기로 돌아가기</button>
         <button type="button" class="btn ghost" id="p-title">처음으로</button>
       </div>
       <ul class="p-keys" id="p-keys"></ul>
@@ -230,6 +232,7 @@
         <button type="button" class="btn primary" id="b-retry">다시 하기</button>
         <button type="button" class="btn ghost" id="b-levels" hidden>레벨 선택</button>
         <button type="button" class="btn share" id="b-share">자랑하기</button>
+        <button type="button" class="btn ghost" id="b-edit" hidden>꾸미기로 돌아가기</button>
         <button type="button" class="btn ghost" id="b-title">처음으로</button>
       </div>
     </div>
@@ -250,6 +253,6 @@
   <div id="boot"><div><p class="logo sm"><span class="l1">회사</span><span class="l2">뿌개기</span></p><p class="boot-t">불러오는 중…</p></div></div>
 </div>
 
-<script type="module" src="js/main.js?v=11"></script>
+<script type="module" src="js/main.js?v=12"></script>
 </body>
 </html>

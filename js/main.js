@@ -6,7 +6,8 @@ import { makeCharacter } from './art/chars.js';
 import { makeProp } from './art/props.js';
 import { createGfx } from './gfx.js';
 import { createFx } from './fx.js';
-import { buildFloor, disposeFloor, setFloorSky, FLOOR_INFO, FLOOR_LIST, FLOOR_BY_ID, FLOORS, makeAny } from './level.js';
+import { buildFloor, disposeFloor, setFloorSky, FLOOR_INFO, FLOOR_LIST, FLOOR_BY_ID, FLOORS, makeAny, registerFloor } from './level.js';
+import * as CM from './custom/map.js'; // 내 맵 만들기: 맵 자료 → 층 spec (꾸미기 화면은 custom/editor.js, 필요할 때 불러온다)
 import { createPhys, recUpright, syncRec } from './phys.js';
 import { collideCircle, NavGrid, pointInRect } from './nav.js';
 import { NPC } from './npc.js';
@@ -311,6 +312,11 @@ function getFloor(kind) {
   S.lists = [F.rects, S.obst];
   for (const sp of F.npcs) { const n = new NPC(sp); S.npcs.push(n); F.group.add(n.group); }
   fight.designate(S); // 보스 · 중간보스 (+ one hot-headed coworker) fight back in a rampage
+  // 내 맵: 중간보스는 꾸미기에서 고른 사람만 (2명까지), 아무도 안 골랐으면 없음
+  if (F.spec.custom) for (const n of S.npcs) {
+    if (n.fighter && n.fighter.rank === 'mid' && n.spec.rank !== 'mid') n.fighter = null;
+    else if (!n.fighter && n.spec.rank === 'mid') { try { fight.make(n, 'mid'); n.hothead = false; } catch (e) { report(e); } }
+  }
   applyRunFight(S); // 레벨마다 누가 덤비는지 (낮은 레벨: 보스 · 중간보스 쉼)
   for (const w of F.walkers) {
     const n = new NPC({ preset: w.preset, x: w.x, z: w.z, rotY: PI / 2, anim: 'walk', role: 'walker', variantSeed: w.variantSeed, id: kind + ':w' + S.walkers.length, speed: w.speed, x0: w.x0, x1: w.x1 });
@@ -1742,6 +1748,7 @@ function koPayOf(n) { return n.fighter && n.fighter.rank === 'mid' ? KO_PAY.mid 
 function koLabel(n) { return n.fighter && (n.fighter.rank === 'boss' || n.fighter.rank === 'mid') ? fight.nameOf(n) + ' 위자료' : n.role === 'boss' || n.role === 'ceo' || n.role === 'exec' ? '위자료' : '치료비'; }
 function koBillLine(n) {
   if (n.fighter && (n.fighter.rank === 'boss' || n.fighter.rank === 'mid')) return fight.nameOf(n) + ' 기절 — 위자료';
+  if (n.spec.label && n.role === 'worker') return n.spec.label + ' 기절 — 치료비'; // (내 맵: 사람마다 정한 이름)
   if (n.role === 'ceo' || n.spec.name === 'ceo') return '사장님 기절 — 위자료';
   if (n.role === 'boss') return '부장님 기절 — 위자료';
   if (n.role === 'exec') return '기절시킨 임원 — 위자료';
@@ -2135,13 +2142,15 @@ function showBill() {
     }
     const unlocked = !fail && n < LEVEL_N && !wasOpen && levelOpen(n + 1);
     lv = { n, title: STORY[L.scene].info.title, goal: L.goal, fail, stars, got, newStars: !fail && stars > sv.stars, hasNext: n < LEVEL_N, nextOpen: n < LEVEL_N && levelOpen(n + 1), unlocked, last: n === LEVEL_N, diff: diffName(), kos };
+  } else if (G.custom) {
+    prev = 0; isBest = false; // 내 맵: 기존 최고 기록(ppg.save)과 섞지 않는다
   } else {
     const key = G.mode;
     prev = save.best[key] || 0;
     isBest = total > prev && total > 0;
     if (isBest) save.best[key] = total; // (보스전은 어려움에서 쓰러져 끝나도 그때까지 점수가 기록)
   }
-  writeSave();
+  if (!G.custom) writeSave(); // (내 맵 판은 저장을 건드리지 않는다)
   // free mode has no clock: rank the damage per minute played (at least one minute counts)
   let score = total, meta = '';
   if (G.mode === 'free') {
@@ -2159,7 +2168,7 @@ function showBill() {
   const relief = clamp(100 - G.stress, 0, 100);
   after(0.3, () => {
     ui.hud(false);
-    ui.bill({ mode: G.mode, company: '(주)가족같은회사', items, people, total, best: prev, isBest, relief, title, comment, meta, who: (ui.names && ui.names.me) || '', diff: diffName(), level: lv });
+    ui.bill({ mode: G.mode, company: G.custom ? '내 맵 만들기' : '(주)가족같은회사', custom: G.custom ? G.custom.name : null, items, people, total, best: prev, isBest, relief, title, comment, meta, who: (ui.names && ui.names.me) || '', diff: diffName(), level: lv });
     audio.music('bill');
     after(0.5, () => sfx('stamp', { vol: 0.8 }));
     after(0.9, () => sfx(lv && lv.fail ? 'sigh' : isBest || (lv && lv.newStars) ? 'newRecord' : 'fanfare', { vol: 0.7 }));
@@ -2169,7 +2178,7 @@ function showBill() {
   const sad = !!(lv && lv.fail);
   setFace(sad ? 'endure' : total > 0 ? 'relief' : 'normal');
   P.char.setAnim(sad ? 'idle' : total > 0 ? 'cheer' : 'idle');
-  G.lastBill = { mode: G.mode, items: items.length, people: people.map((it) => ({ name: it.name, count: it.count, amount: it.amount })), total, isBest, relief, rank: title, score, playT: +(G.playT || 0).toFixed(1), storySec: G.mode === 'story' ? +(G.rtime - (G.storyT0 || 0)).toFixed(1) : null, fight: fight.state(), level: lv, diff: DD().id || 'normal', beaten: G.beaten || 0, failed: G.failed || null };
+  G.lastBill = { mode: G.mode, custom: G.custom ? G.custom.name : null, items: items.length, people: people.map((it) => ({ name: it.name, count: it.count, amount: it.amount })), total, isBest, relief, rank: title, score, playT: +(G.playT || 0).toFixed(1), storySec: G.mode === 'story' ? +(G.rtime - (G.storyT0 || 0)).toFixed(1) : null, fight: fight.state(), level: lv, diff: DD().id || 'normal', beaten: G.beaten || 0, failed: G.failed || null };
 }
 function runTimersNow() { /* timers run on the next ticks; nothing to force */ }
 function endRampage() {
@@ -2743,6 +2752,13 @@ function start(mode, opts = {}) {
   G.level = mode === 'story' && !G.opts.len ? clamp(G.opts.level | 0 || 1, 1, LEVEL_N) : 0;
   if (G.level) G.opts.level = G.level;
   if (G.opts.gender && G.opts.gender !== (P.char.group.name.endsWith('F') ? 'f' : 'm')) setPlayerChar(G.opts.gender);
+  // 내 맵 (opts.map): 검사한 맵을 'custom' 층으로 등록해 자유 난동 · 1분 난동 흐름을 그대로 탄다
+  G.custom = null;
+  if (G.opts.map && (mode === 'free' || mode === 'rush')) {
+    try { const spec = CM.toSpec(G.opts.map); registerFloor(spec); G.custom = spec.map; G.opts.floor = 'custom'; }
+    catch (e) { report(e); G.opts.map = null; G.opts.floor = 'office'; }
+  }
+  customNames(G.custom);
   // fresh floors (reuse the title office if nobody touched it)
   const keep = G.floors.office && !G.floors.office.used && Object.keys(G.floors).length === 1 && mode === 'story';
   if (!keep) disposeFloors();
@@ -2755,6 +2771,17 @@ function start(mode, opts = {}) {
     return gotoScene(id);
   }
   if (mode === 'story') { STORY_ORDER = G.opts.len === 'long' ? STORY_LONG : STORY_SHORT; G.storyT0 = G.rtime; G.scene = 'copier'; return gotoScene('copier'); }
+  if (G.custom) {
+    const rush = mode === 'rush', nm = G.custom.name;
+    const card = { time: '오후 3:00', title: rush ? '1분 난동' : '자유 난동', sub: `내 맵 「${nm}」`, lv: `내 맵 · ${rush ? '1분 난동' : '자유 난동'} · ${diffName()}` };
+    return transition(card, () => {
+      G.preset = 'day';
+      const S = getFloor('custom'), A = S.F.anchors;
+      enterFloor('custom', { at: A.spawn, yaw: A.spawnYaw || 0 });
+      resetPlayer(); snapCamera();
+      startRampage();
+    }, rush ? 2100 : undefined);
+  }
   if (mode === 'rush' || mode === 'boss') {
     const boss = mode === 'boss';
     const S0 = getFloor('office');
@@ -2782,9 +2809,48 @@ function start(mode, opts = {}) {
   }
   return Promise.resolve();
 }
+// 내 맵의 보스 · 중간보스 이름: 꾸미기에서 정한 이름 > 테마의 호칭 > 첫 화면 이름 정하기 (판이 끝나면 원래대로, 저장하지 않음)
+let namesBackup = null;
+function customNames(map) {
+  if (namesBackup) { Object.assign(ui.names, namesBackup); namesBackup = null; }
+  if (!map) return;
+  const cat = CM.catalog(), th = cat && cat.TB[map.theme];
+  namesBackup = { boss: ui.names.boss, mid: ui.names.mid };
+  const nameOf = (p, role) => {
+    if (!p) return '';
+    const d = CM.personDef(th, p.p) || {};
+    return p.name || ((role === 'boss' ? d.role === 'boss' : d.rank === 'mid') ? d.label || '' : '');
+  };
+  const b = nameOf(map.people.find((p) => p.role === 'boss'), 'boss'), m = nameOf(map.people.find((p) => p.role === 'mid'), 'mid');
+  if (b) ui.names.boss = b;
+  if (m) ui.names.mid = m;
+}
+// ---- 꾸미기 화면 (custom/editor.js — 처음 열 때 불러온다)
+let ED = null;
+async function editor() {
+  if (!ED) {
+    await CM.loadCatalog();
+    ED = await import('./custom/editor.js');
+    ED.init({
+      ui, cm: CM,
+      play(map, mode) { ED.close(); start(mode === 'rush' ? 'rush' : 'free', { map, gender: ui.settings.gender }); },
+      exit() { if (G.mode === 'title') ui.title(true, titleData()); },
+    });
+  }
+  return ED;
+}
+async function openEditor(o = {}) {
+  try {
+    const E = await editor();
+    if (G.mode !== 'title') toTitle();
+    ui.title(false);
+    E.open(o);
+  } catch (e) { report(e); ui.toast('꾸미기 화면을 열지 못했어요', 2000); if (G.mode === 'title') ui.title(true, titleData()); }
+}
 function toTitle() {
   G.gen++; G.transN++; G.timers.length = 0;
   releaseLock();
+  customNames(null);
   G.mode = 'title'; G.scene = 'title'; G.paused = false; G.rampage = false; G.canDamage = false; G.busy = false; G.homeWalk = null;
   ui.pause(false); ui.bill(null); ui.hud(false); ui.prompt(null); ui.elevator(null); ui.subtitle(null, null); ui.vignette(0); ui.banner(null);
   objective(null); G.evPanel = null;
@@ -2818,7 +2884,7 @@ function togglePause(on) {
   G.paused = on;
   if (on) {
     releaseLock();
-    ui.pause(true, { canSkip: G.mode === 'story' && !!STORY[G.scene] && G.phase !== 'boil', level: G.mode === 'story' ? G.level : 0 });
+    ui.pause(true, { canSkip: G.mode === 'story' && !!STORY[G.scene] && G.phase !== 'boil', level: G.mode === 'story' ? G.level : 0, custom: !!G.custom });
     audio.suspend();
     clearInput();
   } else { ui.pause(false); audio.resume(); last = performance.now(); }
@@ -3095,6 +3161,9 @@ ui.init({
   },
   quit() { quitRun(); },
   toTitle() { toTitle(); },
+  // 내 맵 만들기: 첫 화면 카드 → 꾸미기, 멈춤 · 청구서의 [꾸미기로 돌아가기]
+  custom() { openEditor({}); },
+  editMap() { openEditor({ back: true }); },
   retry() { ui.bill(null); start(G.mode, G.opts); },
   // 레벨: 다음 레벨 / 레벨 선택 창 / 고른 레벨 시작 / 난이도
   next() { const n = (G.level || 0) + 1; ui.bill(null); if (n <= LEVEL_N && levelOpen(n)) start('story', Object.assign({}, G.opts, { level: n })); else { toTitle(); ui.levels(true, titleData()); } },
@@ -3111,6 +3180,15 @@ ui.init({
 });
 P.char = makePlayerChar(ui.settings.gender);
 try { toTitle(); } catch (e) { report(e); }
+// 친구가 보낸 내 맵 링크 (#m=…): 검사한 뒤 "해 보기 / 내 칸에 저장"을 고르게 (바로 저장하지 않는다)
+if (CM.codeFromHash()) {
+  const code = CM.codeFromHash();
+  CM.dropHashCode();
+  CM.loadCatalog().then(() => CM.decodeMap(code)).then((map) => {
+    if (!map) { ui.toast('맵 링크가 망가져서 열 수 없어요', 2600); return; }
+    openEditor({ link: map });
+  }).catch((e) => { report(e); });
+}
 requestAnimationFrame(frame);
 
 // ================================================================ debug hook
@@ -3267,6 +3345,13 @@ if (DEBUG) {
     look(yaw, pitch) { CAM.yaw = yaw; if (pitch != null) CAM.pitch = pitch; CAM.lastLook = G.rtime + 1e6; updateCamera(0, true); renderNow(); },
     ride(dest) { _bot.forceDest = dest; return dest; },
     quit() { quitRun(); return true; },
+    // ---- 내 맵 만들기 (tests): cm = custom/map.js, ed() = 꾸미기 화면 모듈 (열린 뒤), open(o) = 꾸미기 열기
+    custom: {
+      cm: CM,
+      ed: () => ED,
+      open: (o) => openEditor(o || {}),
+      get map() { return G.custom; },
+    },
     // ---- 레벨 · 난이도 (tests)
     level(n = 1) { G.fast = true; return start('story', { level: n }); },
     levels: () => ({ rows: levelRows(), stars: starsTotal(), next: nextLevel(), save: JSON.parse(JSON.stringify(save)) }),

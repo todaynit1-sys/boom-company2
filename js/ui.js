@@ -99,7 +99,7 @@ function grab() {
     'r-items', 'r-total', 'r-best', 'r-relief', 'r-relief-bar', 'r-rank', 'r-comment', 'b-retry', 'b-share', 'b-title',
     'fade', 'f-time', 'f-title', 'f-sub', 'boot', 'hearts', 'names', 'n-boss', 'n-mid', 'n-me', 'n-save', 'n-reset', 'n-link',
     'n-close', 'n-note', 't-names', 't-names-sub', 't-diff', 't-story', 't-lv-sub', 't-best-boss', 'f-lv', 'f-goal', 'levels', 'lv-grid',
-    'lv-diff', 'lv-stars', 'lv-close', 'r-h', 'r-stars', 'b-next', 'b-levels', 't-gfx']) E[id] = $(id);
+    'lv-diff', 'lv-stars', 'lv-close', 'r-h', 'r-stars', 'b-next', 'b-levels', 't-gfx', 't-custom', 'p-edit', 'b-edit']) E[id] = $(id);
   E.stressIn = E.stress && E.stress.querySelector('.s-in b');
   E.promptKey = E.prompt && E.prompt.querySelector('.kc b');
   E.promptText = E.prompt && E.prompt.querySelector('.pt');
@@ -390,11 +390,11 @@ function readNameFields() {
 
 /* ---------- 청구서 ---------- */
 const MODE_LABEL = { story: '본게임', rush: '1분 난동 · 일반', boss: '1분 난동 · 보스전', free: '자유 난동' };
-const modeLabel = (d) => (d.mode === 'story' && d.level ? `레벨 ${d.level.n} · ${d.level.title}` : MODE_LABEL[d.mode] || '난동');
+const modeLabel = (d) => (d.custom ? `내 맵 · ${d.mode === 'rush' ? '1분 난동' : '자유 난동'}` : d.mode === 'story' && d.level ? `레벨 ${d.level.n} · ${d.level.title}` : MODE_LABEL[d.mode] || '난동');
 let lastBill = null;
 async function shareBill() {
   const d = lastBill || {};
-  const mode = d.mode === 'story' && d.level ? `레벨 ${d.level.n} ${starText(d.level.stars)}` : MODE_LABEL[d.mode] || '회사 뿌개기';
+  const mode = d.custom ? `내 맵 「${d.custom}」` : d.mode === 'story' && d.level ? `레벨 ${d.level.n} ${starText(d.level.stars)}` : MODE_LABEL[d.mode] || '회사 뿌개기';
   const url = location.origin + location.pathname.replace(/tools\/[^/]*$/, '');
   const text = `회사 뿌개기 ${mode} 피해 청구서: ${fmt(d.total)}원` + (d.diff ? ` · ${d.diff}` : '') +
     (d.title ? ` · 칭호 「${d.title}」` : '') +
@@ -483,6 +483,10 @@ function bindUI() {
   on(E['p-skip'], () => call('skipTask'));
   on(E['p-quit'], () => call('quit'));
   on(E['p-title'], () => call('toTitle'));
+  // 내 맵 만들기: 첫 화면 카드 · 멈춤 / 청구서의 [꾸미기로 돌아가기]
+  on(E['t-custom'], () => call('custom'));
+  on(E['p-edit'], () => call('editMap'));
+  on(E['b-edit'], () => call('editMap'));
   on(E['b-retry'], () => call('retry'));
   on(E['b-title'], () => call('toTitle'));
   on(E['b-share'], () => shareBill());
@@ -933,9 +937,10 @@ export const ui = {
     el.hidden = false;
   },
 
-  pause(show, { canSkip, level = 0 } = {}) {
+  pause(show, { canSkip, level = 0, custom = false } = {}) {
     E.pause.hidden = !show;
     if (!show) return;
+    if (E['p-edit']) E['p-edit'].hidden = !custom;
     E['p-skip'].hidden = !canSkip;
     E['p-skip'].textContent = level ? '이 상황 건너뛰고 난동으로' : '할 일 하나 건너뛰기';
     E['p-quit'].textContent = level ? '그만두기 (조퇴 · 별 없음)' : '그만두고 청구서 받기';
@@ -962,7 +967,9 @@ export const ui = {
     const L = data.mode === 'story' && data.level ? data.level : null;
     el.classList.toggle('lv', !!L);
     el.classList.toggle('fail', !!(L && L.fail));
-    if (E['r-h']) E['r-h'].textContent = L && L.fail === 'ko' ? '퇴사 처리 통지서' : L && L.fail === 'quit' ? '조퇴 처리 통지서' : '피해 청구서';
+    if (E['r-h']) E['r-h'].textContent = L && L.fail === 'ko' ? '퇴사 처리 통지서' : L && L.fail === 'quit' ? '조퇴 처리 통지서' : data.custom ? `「${data.custom}」 피해 청구서` : '피해 청구서';
+    el.classList.toggle('custom', !!data.custom);
+    if (E['b-edit']) E['b-edit'].hidden = !data.custom;
     E['r-meta'].textContent = `${modeLabel(data)}` + (data.diff ? ` · ${data.diff}` : '') + ` · ${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}` + (data.meta ? ` · ${data.meta}` : '') + (data.who ? ` · 청구 대상 ${data.who}` : '');
     // 레벨 별: ★ 클리어 · ★ 목표 피해액 · ★ 안 쓰러짐
     const rs = E['r-stars'];
