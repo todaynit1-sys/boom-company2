@@ -23,6 +23,7 @@ import * as THREE from 'three';
 import { collideCircle } from './nav.js';
 import { D as diffNow } from './diff.js';
 import { initHpBar, updateHpBar } from './hpbar.js';
+import * as LN from './lines.js';
 
 const PI = Math.PI;
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -71,23 +72,7 @@ export function applyDiff(d = diffNow()) {
   return d;
 }
 applyDiff();
-// bubbles ({B} boss name, {M} mid-boss name, {P} the player's name)
-const LINES = {
-  boss: {
-    engage: ['이 {B}한테 감히?!', '{P}! 거기 서!', '자네, 각오는 됐나?', '내가 왕년에 말이야!'],
-    windup: ['에잇!', '받아라!', '이야압!', '정신 차려!'], throw: ['슬리퍼 간다!', '피해 보시지!'],
-    taunt: ['어딜 감히!', '허허, 아직 멀었어~', '{B}을 뭘로 보고!'], stun: ['어, 어라?', '띠용~', '내 허리…'], whiff: ['헛!', '어디 갔지?'],
-  },
-  mid: {
-    engage: ['{M} 참교육 들어간다!', '{P}! 선 넘었어!', '부장님은 내가 지킨다!', '보고서는 다 썼고?!'],
-    windup: ['에잇!', '각오해!', '이얍!'],
-    taunt: ['그러게 왜 그랬어~', '결재 반려!'], stun: ['어지러워…', '띠용~'], whiff: ['헛!', '어라?'],
-  },
-  angry: {
-    engage: ['참을 만큼 참았어요!', '저도 화났어요!'], windup: ['에잇!', '이얍!'],
-    taunt: ['쌤통이다~'], stun: ['어지러워…'], whiff: ['헛!'],
-  },
-};
+// bubbles: lines.js 의 싸움 풀 (보스 · 중간보스 · 욱한 사람 × 테마). 틀 {boss} {mid} {me} 는 아래 lineNames()
 
 const _v = new THREE.Vector3(), _w = new THREE.Vector3();
 
@@ -118,15 +103,20 @@ export function createFight(D) {
   function bossName(S) { const b = S && S.npcs.find((n) => n.fighter && n.fighter.rank === 'boss'); return b ? nameOf(b) : (rawNames().boss || '부장님'); }
   function midName(S) { const m = S && S.npcs.find((n) => n.fighter && n.fighter.rank === 'mid'); return m ? nameOf(m) : (rawNames().mid || '과장님'); }
   function meName() { return rawNames().me || '김 대리'; }
-  function fill(line, n) {
-    const S = G.S;
-    return line.replace(/\{B\}/g, n && n.fighter && n.fighter.rank === 'boss' ? nameOf(n) : bossName(S))
-      .replace(/\{M\}/g, n && n.fighter && n.fighter.rank === 'mid' ? nameOf(n) : midName(S)).replace(/\{P\}/g, meName());
+  // 틀에 넣을 이름: 그 사람이 보스 / 중간보스면 그 이름, 아니면 이 층의 보스 / 중간보스 (없으면 null → 그 줄은 건너뜀)
+  function lineNames(n) {
+    const S = G.S, L = (S && S.npcs) || [];
+    const b = L.find((m) => m.fighter && m.fighter.rank === 'boss'), m = L.find((q) => q.fighter && q.fighter.rank === 'mid');
+    return {
+      boss: n && n.fighter && n.fighter.rank === 'boss' ? nameOf(n) : b ? nameOf(b) : null,
+      mid: n && n.fighter && n.fighter.rank === 'mid' ? nameOf(n) : m ? nameOf(m) : null,
+      me: meName(),
+    };
   }
   function say(n, kind, sec = 1.8, chance = 1) {
     if (Math.random() > chance) return;
-    const L = LINES[n.fighter.rank] && LINES[n.fighter.rank][kind];
-    if (L && L.length) n.say(fill(pick(L), n), sec, G.rtime);
+    const s = LN.fightLine(n, n.fighter.rank, kind, lineNames(n));
+    if (s) n.say(s, sec, G.rtime);
   }
 
   // ---------------------------------------------------------------- who fights (per floor, at build time)
@@ -174,7 +164,7 @@ export function createFight(D) {
     // 어려움: 욱한 사람도 맷집이 붙는다
     const extra = Math.round((diffNow().enemyHpMul - 1) * 2);
     if (extra > 0) { n.mentalMax += extra; n.mental += extra; }
-    n.say(pick(LINES.angry.engage), 2.2, G.rtime);
+    n.say(LN.fightLine(n, 'angry', 'snap', lineNames(n)) || '참을 만큼 참았어요!', 2.2, G.rtime);
     D.sfx('gasp', { vol: 0.4, pitch: 0.8 });
     return true;
   }

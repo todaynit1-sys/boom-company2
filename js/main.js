@@ -17,6 +17,7 @@ import { createFight } from './fight.js';
 import { createGrab } from './grab.js'; // 잡기 · 던지기 · 메치기 · 빙빙 · 내려찍기
 import { adQRFrame, adQROpen, adQRHooks } from './adqr.js';
 import * as DIFF from './diff.js'; // 난이도 (쉬움 · 보통 · 어려움): koRule, moneyMul, angryMul … (값은 diff.js)
+import * as LN from './lines.js'; // 말풍선 대사 풀 (테마 · 직업 · 장소별, 셔플 백)
 
 const PI = Math.PI;
 // #debug (may share the hash with a name link: #debug&nb=…)
@@ -310,7 +311,9 @@ function getFloor(kind) {
   if (TOUCH) for (const o of F.group.children) if (o.isInstancedMesh && SMALL_CAST.has(o.name.slice(5))) o.castShadow = false;
   const S = { kind, F, phys, npcs: [], walkers: [], nav: null, obst: [], lists: null, navT: 0, touched: false, used: G.mode !== 'title', buildMs: 0, ropes: [] };
   S.lists = [F.rects, S.obst];
-  for (const sp of F.npcs) { const n = new NPC(sp); S.npcs.push(n); F.group.add(n.group); }
+  // 말풍선 대사: 사람마다 장소(층 id) · 테마 (내 맵: spec.theme 또는 map.theme — 없으면 회사)
+  const lineTheme = F.spec.theme || (F.spec.map && F.spec.map.theme) || 'office';
+  for (const sp of F.npcs) { const n = new NPC(sp); LN.tag(n, kind, lineTheme); S.npcs.push(n); F.group.add(n.group); }
   fight.designate(S); // 보스 · 중간보스 (+ one hot-headed coworker) fight back in a rampage
   // 내 맵: 중간보스는 꾸미기에서 고른 사람만 (2명까지), 아무도 안 골랐으면 없음
   if (F.spec.custom) for (const n of S.npcs) {
@@ -1578,6 +1581,7 @@ function destroyRec(rec, dir, { flip = false, charge = false } = {}) {
     fx.impact(V(c.x, clamp(c.y + 0.1, 0.4, 1.8), c.z), big ? 1.8 : 1.25, !isCalm());
     try { keepLook = toys.onDestroy(rec); } catch (e) { report(e); }
     floorHook(G.S, 'onDestroy', rec);
+    try { breakLine(rec); } catch (e) { report(e); }
     if (BIG_MOMENT.has(rec.type) || rec.rawPrice >= 1500000) bigMoment('crash', rec.type === 'car' ? 9 : 7);
     else if (charge) { hitStop(big ? 'crash' : 'break'); shake(big ? 0.75 : 0.4); }
   }
@@ -1755,6 +1759,34 @@ function koBillLine(n) {
   if (n.role === 'guard') return '기절시킨 경비원 — 치료비';
   return '기절시킨 직원 — 치료비';
 }
+// 곁에 있던 사람의 한마디 (옆 사람이 맞음 · 물건이 부서짐 · 플레이어가 가만히 있음): 확률 · 상황별 쿨다운,
+// 이미 말풍선이 4개 넘게 떠 있으면 안 한다. 가장 가까운 (말 안 하고 있는, 기절 · 싸움 중 아닌) 사람이 말한다.
+const LINE_CD = {};
+function bystanderLine(pos, kind, rad, chance, cd, skip = null) {
+  const S = G.S; if (!S || !G.rampage || G.mode === 'title') return false;
+  const key = kind.startsWith('big:') ? 'big' : kind;
+  if ((LINE_CD[key] || 0) > G.rtime || Math.random() > chance) return false;
+  if (LN.talking(S.npcs, G.rtime) >= 4) return false;
+  let best = null, bd = rad;
+  for (const m of S.npcs) {
+    if (m === skip || m.gone || m.role === 'walker' || m.isKo || m.fighting || m.state === 'air' || m.state === 'grabbed' || m.state === 'carried') continue;
+    if (m.bubble && m.bubble.until > G.rtime) continue;
+    const d = m.pos.distanceTo(pos);
+    if (d < bd) { bd = d; best = m; }
+  }
+  if (!best) return false;
+  if (!LN.say(best, kind, 2.0, G.rtime)) return false;
+  LINE_CD[key] = G.rtime + cd;
+  return best;
+}
+// 부서진 물건: 그 사람 자리 물건이면 "제 모니터!", 큰 것이면 "자판기가!"
+const OWN_STUFF = new Set(['monitor', 'keyboard', 'laptop', 'mouse', 'mug', 'desk', 'deskL', 'chair', 'phone', 'calendar', 'penCup', 'plantSmall', 'paperStack', 'binders', 'cabinet', 'hotCoffee', 'icedCoffee']);
+function breakLine(rec) {
+  const c = recPos(rec, V());
+  const big = BIG_MOMENT.has(rec.type) || rec.type === 'vending' || rec.type === 'tv' || rec.type === 'server' || rec.price >= 300000 || rec.mass >= 60;
+  if (big) bystanderLine(c, 'big:' + rec.type, 9, 0.8, 4.0);
+  else if (OWN_STUFF.has(rec.type)) bystanderLine(c, 'myStuff', 2.6, 0.55, 3.0);
+}
 const _hp = V(), _bv = V();
 // every hit on a person goes through here (fists, kicks, weapons, rides, the special, flung props, flying people…)
 function hitPerson(n, dir, kind = 'punch', o = {}) {
@@ -1765,6 +1797,7 @@ function hitPerson(n, dir, kind = 'punch', o = {}) {
   const r = n.hit(npcCtx(), dir, power, dmg, kind);
   if (!r) return 0;
   if (r === 1 && n.hothead) fight.anger(n); // "참을 만큼 참았어요!" — this one fights back from now on
+  if (r === 1 && kind !== 'shout') bystanderLine(n.pos, 'witnessHit', 5, 0.35, 3.0, n);
   const direct = !!o.direct, soft = kind === 'shout' || kind === 'spray';
   // knocked off the chair: the chair skids away too
   if (chair && !chair.removed && !soft) hitRec(chair, 0, dir, 1.3, { shake: false, vol: 0.5 });
@@ -1836,14 +1869,17 @@ function npcKo(n, phase) {
     count('koAll');
     if (first) { count('ko'); emit('ko', { type: n.role }); }
     if (first) bossBeaten(n);
-    n.say(n.vip ? pickOne(['연봉… 올려… 줄게…', '휴가… 다 써도… 돼…', '자네… 승진… 이야…']) : pickOne(['꼬르륵…', '깨꼬닥…', '…(꽥)', '퇴근… 하고… 싶다…']), n.vip ? 3.6 : 2.8, G.rtime);
+    LN.say(n, n.vip ? 'vipKo' : 'ko', n.vip ? 3.6 : 2.8, G.rtime);
     if (n.vip) { n.char.setFace('ko'); bigMoment('crash', 4); }
-    // witnesses gasp
+    // witnesses gasp (한 명은 가끔 한마디: "기절했다!")
     const ctx = npcCtx();
-    let gasps = 0;
+    let gasps = 0, spoke = Math.random() > 0.6 || LN.talking(G.S.npcs, G.rtime) >= 4;
     for (const m of G.S.npcs) {
       if (m === n || m.gone || m.pos.distanceTo(n.pos) > 7) continue;
-      if (m.witness(ctx, n.pos) && gasps < 2 && Math.random() < 0.7) { gasps++; sfx('gasp', { vol: 0.45, pitch: rnd(0.95, 1.3) }); }
+      if (m.witness(ctx, n.pos)) {
+        if (gasps < 2 && Math.random() < 0.7) { gasps++; sfx('gasp', { vol: 0.45, pitch: rnd(0.95, 1.3) }); }
+        if (!spoke && !m.fighter && !m.isKo && !(m.bubble && m.bubble.until > G.rtime)) spoke = LN.say(m, 'witnessKo', 2.0, G.rtime);
+      }
     }
   } else if (phase === 'ghost') { fx.ghost(n); sfx('soul', { vol: 0.5 }); }
   else if (phase === 'wake') { n.char.setTieFlop(0); sfx('soulBack', { vol: 0.45 }); }
@@ -2617,13 +2653,26 @@ function tick(dt) {
     updateDomino();
   }
   // idle chatter (spec.lines) when you walk past, outside the rampage
+  // (lines.js: 층 spec 의 lines 를 반쯤 + 그 사람 직업 · 장소 · 테마 풀. lines 가 없는 사람은 가끔만, 장면 중엔 안 함)
   if (!G.rampage && G.mode !== 'title') {
     for (const n of S.npcs) {
-      const L = n.spec.lines;
-      if (!L || !L.length || n.gone || n.panicked || (n.nextLine || 0) > G.rtime || (n.bubble && n.bubble.until > G.rtime)) continue;
-      if (n.pos.distanceTo(P.pos) < 2.6) { n.say(L[(Math.random() * L.length) | 0], 2.4, G.rtime); n.nextLine = G.rtime + 8; }
+      const L = n.spec.lines, has = !!(L && L.length);
+      if (n.gone || n.panicked || n.role === 'walker' || (n.nextLine || 0) > G.rtime || (n.bubble && n.bubble.until > G.rtime)) continue;
+      if (!has && (G.busy || n.role === 'boss' || n.role === 'ceo' || n.state === 'script')) continue;
+      if (n.pos.distanceTo(P.pos) < 2.6) {
+        if (!has && Math.random() < 0.5) { n.nextLine = G.rtime + 6; continue; }
+        const s = LN.idleLine(n);
+        if (s) n.say(s, 2.4, G.rtime);
+        n.nextLine = G.rtime + (has ? 8 : 11);
+      }
     }
   }
+  // 난동 중 플레이어가 한동안 가만히 있으면: 근처 사람이 수군수군
+  if (G.rampage && G.canDamage && !G.busy) {
+    const still = Math.hypot(P.vel.x, P.vel.z) < 0.3 && !(P.attackT > 0);
+    G.stillT = still ? (G.stillT || 0) + rdt : 0;
+    if (G.stillT > 3.5 && bystanderLine(P.pos, 'whisper', 9, 1, 7)) G.stillT = 0;
+  } else G.stillT = 0;
   floorHook(S, 'onTick', gdt);
   // obstacles + nav refresh
   S.phys.obstacles(S.obst);
@@ -3117,6 +3166,14 @@ grab = createGrab({
   hitPerson, hitRec, addMoney, addItem, npcCtx, keepNpcIn, alarmAt, placePlayer, isMoving, flippable,
   attackHeld: () => IN.attack || !!(_bot && _bot.on && _bot.attack), // Z / 클릭 / 때리기 버튼 still down (Z 꾹 = 빙빙)
 });
+// 말풍선 틀 {boss} {mid} {me} {map}: 이 층에 그 사람이 없으면 null (그 틀을 쓴 줄은 안 나온다)
+LN.setNames(() => {
+  const L = (G.S && G.S.npcs) || [];
+  const b = L.find((n) => n.fighter && n.fighter.rank === 'boss') || L.find((n) => n.role === 'boss' || n.role === 'ceo');
+  const m = L.find((n) => n.fighter && n.fighter.rank === 'mid');
+  const bossNm = !b ? null : b.fighter ? fight.nameOf(b) : (ui.names.boss || (G.custom ? (b.spec.label || null) : b.spec.name === 'ceo' ? '사장님' : '부장님'));
+  return { boss: bossNm || null, mid: m ? fight.nameOf(m) || null : null, me: (ui.names && ui.names.me) || '김 대리', map: G.custom ? G.custom.name || null : null };
+});
 const GAME = {
   get G() { return G; }, get P() { return P; }, get S() { return G.S; }, get F() { return G.S && G.S.F; },
   get rampage() { return G.rampage; }, get mode() { return G.mode; }, get floor() { return G.floorKind; }, get time() { return G.rtime; },
@@ -3345,6 +3402,8 @@ if (DEBUG) {
     look(yaw, pitch) { CAM.yaw = yaw; if (pitch != null) CAM.pitch = pitch; CAM.lastLook = G.rtime + 1e6; updateCamera(0, true); renderNow(); },
     ride(dest) { _bot.forceDest = dest; return dest; },
     quit() { quitRun(); return true; },
+    // ---- 말풍선 대사 (tests): lines.js (catalog() · line(n, kind) · whoOf(n))
+    lines: LN,
     // ---- 내 맵 만들기 (tests): cm = custom/map.js, ed() = 꾸미기 화면 모듈 (열린 뒤), open(o) = 꾸미기 열기
     custom: {
       cm: CM,

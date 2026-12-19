@@ -13,6 +13,7 @@
 import * as THREE from 'three';
 import { collideCircle } from './nav.js';
 import { D as diffNow } from './diff.js';
+import * as LN from './lines.js';
 
 const PI = Math.PI;
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -34,10 +35,7 @@ const HOLD = { base: 4, mid: 0.6, boss: 0.5, angry: 0.85, bossMin: 2 };
 const REACH = 2.0;    // 잡기 거리 (m): 이보다 가까우면 E 안내가 뜬다 (0.9 m 넘으면 잡는 순간 짧게 미끄러져 붙는다)
 const CHARGE = 0.35;  // Z 꾹 누르기 → 빙빙 돌리기 (초)
 const KO_HOLD = 99;   // 깨꼬닥한 사람: 버둥대지 않는다 (E 로 내려놓거나 던질 때까지)
-const GRAB_LINES = ['어어?!', '놔, 놔요!', '이거 놔!', '왜 이러세요!', '살려 주세요~'];
-const BOSS_GRAB = ['이, 이보게!', '자네 지금 뭐 하는 건가!', '내 양복!'];
-const FREE_LINES = ['휴, 살았다!', '어딜!', '빠져나왔다!'];
-const FIGHTER_FREE = ['어림없다!', '그걸로 될 줄 알고?', '놓으라고!'];
+// 말풍선: lines.js (grabbed · bossGrab · swung · thrown · freed · fighterFree · struggle · bossStruggle — 테마별)
 // 잡을 수 있는 상태 (서 있거나 걷거나 싸우는 중, 넘어져 누운 중; 날아가는 · 일어나는(wake) · 퇴장 중은 안 됨)
 // 깨꼬닥(ko · 멈춰 가는 축 늘어진 몸)은 koBody() 로 따로
 const GRABBABLE = new Set(['idle', 'walk', 'flee', 'shock', 'cower', 'stumble', 'dizzy', 'ready', 'fight', 'windup', 'swing', 'recover', 'stun', 'taunt', 'down', 'slide']);
@@ -109,7 +107,7 @@ export function createGrab(D) {
       n.char.setAnim('fall'); n.char.setFace('ko');
     } else {
       n.char.setAnim('grabbed'); n.char.setFace(isBoss(n) ? 'shock' : 'scared');
-      n.say(pick(isBoss(n) ? BOSS_GRAB : GRAB_LINES), 1.6, G.rtime);
+      LN.say(n, isBoss(n) ? 'bossGrab' : 'grabbed', 1.6, G.rtime);
     }
     const d = diffNow(), rank = n.fighter && n.fighter.rank;
     const k = clamp(Math.pow(d.windupMul || 1, 0.8), 0.6, 1.3);
@@ -196,7 +194,7 @@ export function createGrab(D) {
   function startSwing() {
     g.mode = 'swing'; g.t = 0; g.aim = P.yaw; g.half = 0; g.swept.clear(); g.charge = null;
     g.n.char.setAnim('fall'); koFace(g.n, 'shock');
-    if (!g.ko) g.n.say(pick(['으아아아~', '세상이 돈다~', '내려 줘요~']), 1.4, G.rtime);
+    if (!g.ko) LN.say(g.n, 'swung', 1.4, G.rtime);
     D.sfx('spin', { vol: 0.6 });
     P.attackT = 1.3;
   }
@@ -238,7 +236,7 @@ export function createGrab(D) {
       // wriggled free: shoves the player back a step; a fighter comes right back at you
       if (D.fight && D.fight.FT) D.fight.FT.kb.set(-f.x * 3.2, 0, -f.z * 3.2);
       P.char.playOnce('land');
-      n.say(pick(n.fighter ? FIGHTER_FREE : FREE_LINES), 1.4, G.rtime);
+      LN.say(n, n.fighter ? 'fighterFree' : 'freed', 1.4, G.rtime);
       n.char.setFace(n.fighter ? 'rage' : 'scared');
       if (n.fighter) n.cool = 0.35;
       D.sfx('struggle', { vol: 0.7, pitch: 1.1 }); D.shake(0.2);
@@ -262,6 +260,8 @@ export function createGrab(D) {
     n.state = 'idle'; n.t = 1; // (hit() leaves "already flying" alone; a plain state lets the blow land)
     const r = D.hitPerson(n, dir, kind, { power, dmg, direct: true });
     if (!r) { n.state = 'idle'; n.char.setAnim('idle'); return 0; }
+    // 던져져 날아가는 중 (아직 버티는 사람): 맞은 말 대신 날아가는 말을 가끔 (말풍선 수는 그대로 — 같은 사람의 말을 바꿈)
+    if (r === 1 && n.state === 'air' && (kind === 'grabThrow' || kind === 'swing')) LN.say(n, 'thrown', 1.4, G.rtime, 0.6);
     if (o.flyer !== false && n.state === 'air') flyers.push({ n, S, t: 0, dir: dir.clone(), pins: 0, hit: new Set(), wall: false, lp: n.pos.clone(), lv: n.vel.clone(), dt: 0, kind: o.move });
     return r;
   }
@@ -338,7 +338,7 @@ export function createGrab(D) {
           if (!(D.attackHeld && D.attackHeld())) { startThrow(); break; }
         }
         place(gdt);
-        if (!ko && !g.said && g.t > g.len - 0.7) { g.said = true; n.say(isBoss(n) ? '이, 이거 못 놓나!' : '으읏…!', 0.8, G.rtime); D.sfx('struggle', { vol: 0.5 }); }
+        if (!ko && !g.said && g.t > g.len - 0.7) { g.said = true; LN.say(n, isBoss(n) ? 'bossStruggle' : 'struggle', 0.8, G.rtime); D.sfx('struggle', { vol: 0.5 }); }
         if (g.t >= g.len) letGo(!ko);
         break;
       }

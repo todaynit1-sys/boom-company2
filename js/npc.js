@@ -5,25 +5,20 @@
 import * as THREE from 'three';
 import { makeCharacter } from './art/chars.js';
 import { collideCircle } from './nav.js';
+import * as LN from './lines.js';
 
 const PI = Math.PI;
 const rnd = (a, b) => a + Math.random() * (b - a);
 const pick = (a) => a[(Math.random() * a.length) | 0];
 function angLerp(a, b, k) { let d = b - a; while (d > PI) d -= 2 * PI; while (d < -PI) d += 2 * PI; return a + d * Math.min(1, k); }
 
-export const FLEE_LINES = ['저… 저는 퇴근할게요', '부장님 도망가요!', '김 대리 왜 저래?!', '제 모니터는 안 돼요!', '오늘 회식 취소죠?!', '살려 주세요~', '인사팀! 인사팀!'];
-export const BOSS_LINES = ['자, 자네 진정하게…', '연봉 얘기 다시 하자고!', '내일 쉬어도 돼! 응?', '커피는 내가 살게…'];
+// 대사는 lines.js 에 모았다 (테마 · 직업 · 장소별 풀 + 셔플 백). 아래 세 이름은 옛 호환용 (회사 말투 기본 풀)
+export const FLEE_LINES = LN.basePool('flee');
+export const BOSS_LINES = LN.basePool('bossCalm');
 // hit bubbles escalate as 멘탈 runs out: first hit → OUCH, in between → WAIT, last one left → HELP
 export const HIT_LINES = {
-  ouch: ['아야!', '아얏!', '왜 나한테!', '앗 따거!'],
-  wait: ['잠깐만요!', '대화로 해요!', '산재 처리 되나요?!', '진정하세요!'],
-  help: ['살려 주세요…', '별이 보여요…', '띠용…', '머리가 빙글빙글…'],
-  ko: ['꼬르륵…', '깨꼬닥…', '…(꽥)', '퇴근… 하고… 싶다…'],
-  vipKo: ['연봉… 올려… 줄게…', '휴가… 다 써도… 돼…', '자네… 승진… 이야…'],
-  wake: ['…여긴 어디?', '…오늘 무슨 요일이죠?', '…퇴근 시간인가요?', '…꿈이었나?'],
-  vipWake: ['…회의 끝났나?', '…내 안경 어딨지?', '…방금 뭐였지?'],
-  trip: ['으앗!', '꽈당!', '아이고!'],
-  ears: ['귀가!', '으아아!', '시끄러워요!'],
+  ouch: LN.basePool('ouch'), wait: LN.basePool('wait'), help: LN.basePool('help'), ko: LN.basePool('ko'), vipKo: LN.basePool('vipKo'),
+  wake: LN.basePool('wake'), vipWake: LN.basePool('vipWake'), trip: LN.basePool('trip'), ears: LN.basePool('ears'),
 };
 // 멘탈 per role (spec.mental overrides): coworkers take 3 punches, bosses / security 5
 // (fighters get their own: 보스 15, 중간보스 10 — see fight.js RANK)
@@ -160,7 +155,7 @@ export class NPC {
       const spot = ctx.pickHide(this.pos, from);
       this.walkTo(ctx, spot.x, spot.z, { speed: speed || 3.4, anim, onArrive: () => { this.state = 'cower'; this.t = 0; this.peekT = rnd(1.2, 2.2); this.char.setAnim('scared'); this.char.setFace('scared'); this.yaw = Math.atan2(from.x - this.pos.x, from.z - this.pos.z); } });
       this.state = 'flee';
-      if (!groggy) this.say(pick(BOSS_LINES), 2.8, ctx.now);
+      if (!groggy) LN.say(this, 'bossCalm', 2.8, ctx.now);
       return;
     }
     const ex = ctx.pickExit(this.pos, from);
@@ -169,7 +164,7 @@ export class NPC {
     this.nextTrip = rnd(1.2, 3);
     if (groggy) return;
     ctx.sfx('yelp', { pitch: rnd(0.85, 1.3), vol: 0.55 });
-    if (Math.random() < 0.45) this.say(pick(FLEE_LINES), 2.4, ctx.now);
+    LN.say(this, 'flee', 2.4, ctx.now, 0.45);
   }
   arriveExit(ctx, ex) {
     if (ex.leave) {
@@ -215,7 +210,7 @@ export class NPC {
     // (so the "!" means: guard or step away; trading blows still wins, it just costs some 체력 now and then)
     if (this.state === 'windup' && this.fighter && kind !== 'special') {
       this.squashT = 0; this.char.setFace('rage');
-      if (Math.random() < 0.5) this.say(pick(['안 아파!', '끄떡없어!', '간지러워!', '어림없다!']), 1.0, ctx.now);
+      LN.say(this, 'armor', 1.0, ctx.now, 0.5);
       ctx.sfx('yelp', { pitch: rnd(0.75, 0.9), vol: 0.45 });
       return 1;
     }
@@ -226,27 +221,27 @@ export class NPC {
       const armor = this.fighter.armor || (this.fighter.rank === 'boss' ? 3 : 2);
       if (this.armorHits % armor !== 0) {
         this.squashT = 0; this.char.playOnce('land'); this.char.setFace('rage');
-        if (Math.random() < 0.35) this.say(pick(['안 아파!', '그게 다야?', '어림없다!', '간지러워!']), 1.0, ctx.now);
+        LN.say(this, 'armor', 1.0, ctx.now, 0.35);
         ctx.sfx('yelp', { pitch: rnd(0.7, 0.85), vol: 0.45 });
         return 1;
       }
     }
     // still standing: the bubble escalates with what's left
     const left = this.mental;
-    const line = left === 1 ? pick(HIT_LINES.help) : this.hitCount === 1 ? pick(HIT_LINES.ouch) : pick(HIT_LINES.wait);
+    const lineKind = left === 1 ? 'help' : this.hitCount === 1 ? 'ouch' : 'wait';
     if (kind === 'shout') {
       this.state = 'stumble'; this.t = 0; this.stumbleLen = 0.9;
       this.vel.set(dir.x * 1.4, 0, dir.z * 1.4);
       this.yaw = Math.atan2(-dir.x, -dir.z);
       this.char.setAnim('coverEars'); this.char.setFace('scared');
-      this.say(pick(HIT_LINES.ears), 1.4, ctx.now);
+      LN.say(this, 'ears', 1.4, ctx.now);
       return 1;
     }
     if (kind === 'spray') {
       // slipped on the foam: feet up, flat on the back for a moment
       this.launch(dir, 0.25, false, false);
       this.vel.y = 2.6; this.tumble = -PI / 2;
-      this.say(line, 1.6, ctx.now);
+      LN.say(this, lineKind, 1.6, ctx.now);
       ctx.sfx('yelp', { pitch: rnd(1.1, 1.4), vol: 0.6 });
       return 1;
     }
@@ -263,7 +258,7 @@ export class NPC {
       this.launch(dir, power, false, false);
       this.char.setFace('shock');
     }
-    this.say(line, left === 1 ? 2.2 : 1.6, ctx.now);
+    LN.say(this, lineKind, left === 1 ? 2.2 : 1.6, ctx.now);
     ctx.sfx('yelp', { pitch: rnd(1.0, 1.4) + (this.mentalMax - left) * 0.06, vol: 0.7 });
     return 1;
   }
@@ -344,7 +339,7 @@ export class NPC {
             c.setAnim(peeking ? 'scared' : 'peek'); c.setFace(peeking ? 'scared' : 'shock');
             this.peekT = peeking ? rnd(1.6, 3.0) : rnd(0.9, 1.4);
           }
-          if (this.t > 3.5 && Math.random() < dt * 0.4) { this.say(pick(BOSS_LINES), 2.6, ctx.now); this.t = 0; }
+          if (this.t > 3.5 && Math.random() < dt * 0.4) { LN.say(this, 'bossCalm', 2.6, ctx.now); this.t = 0; }
         }
         break;
       }
@@ -433,7 +428,7 @@ export class NPC {
       }
       case 'wake': {
         // sitting up groggy: shake the head, bump shrinks, glasses back on, then stagger off
-        if (this.t > 1.0 && !this.saidWake) { this.saidWake = true; this.say(pick(this.vip ? HIT_LINES.vipWake : HIT_LINES.wake), 2.4, ctx.now); }
+        if (this.t > 1.0 && !this.saidWake) { this.saidWake = true; LN.say(this, this.vip ? 'vipWake' : 'wake', 2.4, ctx.now); }
         if (this.t > 1.7 && !this.glassesBack) { this.glassesBack = true; ctx.onKo && ctx.onKo(this, 'glasses'); }
         if (this.t > 2.8) {
           this.mental = 1; this.koAfter = false; this.limp = false;
@@ -559,7 +554,7 @@ export class NPC {
     this.twirl = 0; this.tumble = PI / 2; this.yaw0 = this.yaw;
     this.char.setAnim('fall'); this.char.setFace('shock');
     this.path = null; this.onArrive = null;
-    this.say(pick(HIT_LINES.trip), 1.3, ctx.now);
+    LN.say(this, 'trip', 1.3, ctx.now);
     ctx.sfx('yelp', { pitch: rnd(1.2, 1.5), vol: 0.5 });
     ctx.onKo && ctx.onKo(this, 'trip');
   }
