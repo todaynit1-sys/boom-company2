@@ -6,6 +6,7 @@
 //   roomOpts(ctx)        → { floor, wall, ceiling, lights } : ctx.room({ w, d, h, elevators: false, ...이것 }) 으로 펼쳐 넘긴다
 //   light, music, stepSfx  층 spec 과 같은 값 (README 의 Light · music)
 //   windows              true = 창이 어울리는 테마. window: { side } = 창을 달 벽 ('north' 권장)
+//   h                    (있으면) 방 높이 → spec.size.h (없으면 3)
 //   people[]             { preset, label, role, look?, anim?, lines? } → ctx.npc(preset, x, z, { role, look, … })
 //   items                이 테마 팔레트에 보일 물건 id 순서 (ITEMS 중 themes 가 맞는 것)
 // ITEMS[i]
@@ -31,7 +32,7 @@ export const ITEMS = [
   { id: 'cabinetTall', name: '서류 캐비닛', cat: '가구', w: 1, d: 0.5, themes: ['office', 'school'], col: '#bfc2c6', mark: 'drawers' },
   { id: 'shelf', name: '서류 선반', cat: '가구', w: 1, d: 0.5, themes: ['office'], col: '#8f949b', mark: 'shelf' },
   { id: 'waterCooler', name: '정수기', cat: '전자', w: 0.5, d: 0.5, themes: 'all', col: '#7fb6e6', mark: 'water' },
-  { id: 'whiteboard', name: '화이트보드', cat: '가구', w: 1.5, d: 0.5, themes: ['office', 'school'], col: '#f3f3f1', mark: 'board' },
+  { id: 'whiteboard', name: '화이트보드', cat: '가구', w: 1.5, d: 0.5, themes: ['office', 'school', 'gym'], col: '#f3f3f1', mark: 'board' },
   { id: 'trashcan', name: '휴지통', cat: '장식', w: 0.5, d: 0.5, themes: 'all', col: '#8f949b', mark: 'circle' },
   { id: 'plant', name: '화분', cat: '장식', w: 1, d: 1, themes: 'all', col: '#4f9a4a', mark: 'leaf' },
   { id: 'plantBig', name: '큰 화분', cat: '장식', w: 1.5, d: 1.25, themes: 'all', col: '#2f7a3a', mark: 'leaf' },
@@ -48,7 +49,7 @@ export const ITEMS = [
   { id: 'bookcase', name: '책장', cat: '가구', w: 1.75, d: 0.5, themes: ['office', 'school'], col: '#7a5236', mark: 'shelf' },
   { id: 'aquarium', name: '수족관', cat: '장식', w: 2.25, d: 0.75, themes: ['office', 'pub'], col: '#5fb4d8', mark: 'water' },
   { id: 'globe', name: '지구본', cat: '장식', w: 0.75, d: 0.75, themes: ['office', 'school'], col: '#3f8fd0', mark: 'globe' },
-  { id: 'trophy', name: '트로피', cat: '놀거리', w: 0.25, d: 0.25, themes: ['office', 'school'], col: '#e2b43c', mark: 'star' },
+  { id: 'trophy', name: '트로피', cat: '놀거리', w: 0.25, d: 0.25, themes: ['office', 'school', 'gym'], col: '#e2b43c', mark: 'star' },
   { id: 'megaphone', name: '확성기', cat: '놀거리', w: 0.5, d: 0.5, themes: 'all', col: '#e8e4da', mark: 'star' },
   { id: 'extinguisher', name: '소화기', cat: '놀거리', w: 0.25, d: 0.25, themes: 'all', col: '#d23a32', mark: 'circle' },
   { id: 'cart', name: '손수레', cat: '놀거리', w: 1.25, d: 0.75, themes: 'all', col: '#3c7fd0', mark: 'cart' },
@@ -56,15 +57,32 @@ export const ITEMS = [
   { id: 'hydrantBox', name: '소화전함', cat: '구조물', w: 0.75, d: 0.5, themes: 'all', wall: true, col: '#c8383c', mark: 'box' },
   { id: 'cctv', name: 'CCTV', cat: '전자', w: 0.25, d: 0.5, themes: 'all', wall: true, col: '#e6e6e6', mark: 'circle' },
   { id: 'exitSign', name: '비상구 유도등', cat: '장식', w: 0.5, d: 0.25, themes: 'all', wall: true, opts: { y: 2.3 }, col: '#3fae5a', mark: 'bar' },
+  // ---- 학교 · 체육관 (art/props4.js)
+  { id: 'schoolDesk', name: '학생 책상', cat: '가구', w: 0.75, d: 0.5, themes: ['school'], col: '#e3c79b', mark: 'desk' },
+  { id: 'schoolChair', name: '학생 의자', cat: '가구', w: 0.5, d: 0.5, themes: ['school'], col: '#3f6f5a', mark: 'chair' },
+  { id: 'lectern', name: '교탁', cat: '가구', w: 1.25, d: 0.75, themes: ['school'], col: '#b98a58', mark: 'table' },
+  { id: 'blackboard', name: '칠판', cat: '구조물', w: 2.75, d: 0.25, themes: ['school'], wall: true, opts: { y: 0.85 }, col: '#2f5a46', mark: 'board' },
+  { id: 'lockers', name: '사물함', cat: '구조물', w: 1.75, d: 0.5, themes: ['school', 'gym'], col: '#f0a33c', mark: 'locker' },
+  { id: 'noticeBoard', name: '게시판', cat: '장식', w: 1.5, d: 0.25, themes: ['school', 'gym'], wall: true, opts: { y: 1.1 }, col: '#c99a62', mark: 'board' },
+  { id: 'paSpeaker', name: '방송 스피커', cat: '전자', w: 0.5, d: 0.25, themes: ['school', 'gym'], wall: true, opts: { y: 2.2 }, col: '#f1ede4', mark: 'speaker' },
+  { id: 'mopBucket', name: '대걸레 양동이', cat: '장식', w: 0.5, d: 0.5, themes: ['school', 'gym'], col: '#f2c230', mark: 'circle' },
+  { id: 'labBench', name: '실험대', cat: '구조물', w: 1.75, d: 0.75, themes: ['school'], col: '#24262b', mark: 'lab' },
+  { id: 'servingCounter', name: '급식 배식대', cat: '구조물', w: 2, d: 0.75, themes: ['school'], col: '#c9ced4', mark: 'serve' },
+  { id: 'trayStack', name: '식판 더미', cat: '놀거리', w: 0.5, d: 0.25, themes: ['school'], col: '#c9ced4', mark: 'box' },
+  { id: 'shoeRack', name: '신발장', cat: '가구', w: 1.25, d: 0.5, themes: ['school', 'gym'], col: '#d2b285', mark: 'shelf' },
+  { id: 'basketHoop', name: '농구 골대', cat: '구조물', w: 1.25, d: 1.5, themes: ['gym'], col: '#2f5fa8', mark: 'hoop' },
+  { id: 'ballCart', name: '공 바구니', cat: '놀거리', w: 1, d: 0.75, themes: ['gym'], col: '#e8622a', mark: 'balls' },
+  { id: 'vaultBox', name: '뜀틀', cat: '놀거리', w: 0.75, d: 1.25, themes: ['gym'], col: '#d8b88a', mark: 'vault' },
+  { id: 'gymMat', name: '체육 매트', cat: '가구', w: 1.75, d: 1, themes: ['gym'], col: '#2f6fd6', mark: 'mat' },
   // ---- 회식집 (pub 층)
   { id: 'grilltable', name: '고기 불판 식탁', cat: '가구', w: 1.25, d: 1.25, themes: ['pub'], col: '#6b4a34', mark: 'grill' },
-  { id: 'stool', name: '둥근 의자', cat: '가구', w: 0.5, d: 0.5, themes: ['pub', 'school'], col: '#c8383c', mark: 'circle' },
+  { id: 'stool', name: '둥근 의자', cat: '가구', w: 0.5, d: 0.5, themes: ['pub', 'school', 'gym'], col: '#c8383c', mark: 'circle' },
   { id: 'sojuFridge', name: '술 냉장고', cat: '전자', w: 1.25, d: 0.75, themes: ['pub'], col: '#3fae5a', mark: 'vend' },
   { id: 'karaoke', name: '노래방 기계', cat: '전자', w: 1, d: 0.75, themes: ['pub'], col: '#6a3fb0', mark: 'screen' },
   { id: 'beerMug', name: '맥주잔', cat: '놀거리', w: 0.25, d: 0.25, themes: ['pub'], col: '#f0c040', mark: 'circle' },
   { id: 'bottle', name: '병', cat: '놀거리', w: 0.25, d: 0.25, themes: ['pub'], col: '#3fae5a', mark: 'circle' },
   { id: 'tambourine', name: '탬버린', cat: '놀거리', w: 0.5, d: 0.5, themes: ['pub'], col: '#e2b43c', mark: 'circle' },
-  { id: 'speaker', name: '스피커', cat: '전자', w: 1, d: 0.75, themes: ['pub', 'school'], col: '#2b2d33', mark: 'speaker' },
+  { id: 'speaker', name: '스피커', cat: '전자', w: 1, d: 0.75, themes: ['pub', 'gym'], col: '#2b2d33', mark: 'speaker' },
   { id: 'neonSign', name: '네온사인', cat: '장식', w: 1.25, d: 0.25, themes: ['pub'], wall: true, opts: { y: 1.9 }, col: '#ff4fa0', mark: 'bar' },
   { id: 'drum', name: '드럼통', cat: '구조물', w: 0.75, d: 0.75, themes: ['pub'], col: '#3c6fb0', mark: 'circle' },
 ];
@@ -81,6 +99,17 @@ const OFFICE_PEOPLE = [
   { preset: 'chubby', label: '차장', role: 'worker' },
   { preset: 'boss', label: '부장님', role: 'boss' },
 ];
+// 학교 · 체육관: 전부 어른 (선생님 · 교직원). 학생 캐릭터는 없다.
+const SCHOOL_PEOPLE = [
+  { preset: 'workerF1', label: '국어 선생님', role: 'worker', look: { shirt: '#f3e6d0', skirt: '#7a5a8a', pants: '#4a3a52' }, lines: ['수행평가 채점이 산더미예요…', '교무 회의가 또 있대요'] },
+  { preset: 'workerM2', label: '수학 선생님', role: 'worker', look: { shirt: '#dfe9d6', tie: null, pants: '#55524a' }, lines: ['공문 마감이 오늘까지래요', '분필 어디 갔지?'] },
+  { preset: 'workerM1', label: '체육 선생님', role: 'worker', look: { shirt: '#2f6fd6', pants: '#23356a', tie: null, glasses: false, lanyard: false }, lines: ['호루라기 못 봤어요?', '체육관 대걸레질 누가 해요'] },
+  { preset: 'workerF2', label: '행정실 주무관', role: 'worker', look: { shirt: '#f1d3d8' }, lines: ['결재 올려 주세요~', '예산 정산이 안 맞아요'] },
+  { preset: 'barista', label: '영양사 선생님', role: 'worker', look: { apron: '#f3f3f1', shirt: '#ffffff', pants: '#e6e6e2' }, lines: ['오늘 메뉴는 카레예요', '배식 시간 5분 전!'] },
+  { preset: 'glasses', label: '학년 부장 선생님', role: 'worker', rank: 'mid', look: { suit: '#7a6a55', tie: '#8a3a2a' }, lines: ['보고서 오늘까지예요', '연수 신청 하셨어요?'] },
+  { preset: 'boss', label: '교감 선생님', role: 'boss', look: { vest: '#5a4a3a', tie: '#2f4e8e' }, lines: ['선생님, 잠깐 교무실로…', '공문 처리는 다 됐나요?'] },
+];
+const PUB_PEOPLE = OFFICE_PEOPLE.concat([{ preset: 'barista', label: '식당 이모님', role: 'worker', look: { apron: '#c8383c', shirt: '#f3efe6' }, lines: ['고기 더 드려요?', '불판 갈아 드릴게요~'] }]);
 
 // ---------------------------------------------------------------- 테마
 export const THEMES = [
@@ -91,10 +120,23 @@ export const THEMES = [
     people: OFFICE_PEOPLE,
   },
   {
+    id: 'school', name: '학교', sub: '교실 · 교무실 · 급식실 — 선생님들의 하루',
+    roomOpts(ctx) { const { w, d } = ctx.size; return { floor: ctx.M.tex('cu:classFloor', ctx.tex4.classFloor(), w / 2, d / 2), wall: ctx.M.tex('cu:schoolWall', ctx.tex4.schoolWall(), 3, 1, { roughness: 0.9 }), ceiling: ctx.M.ceilOffice() }; },
+    light: 'indoor', music: 'office', stepSfx: 'step', windows: true, window: { side: 'north' },
+    people: SCHOOL_PEOPLE,
+  },
+  {
+    id: 'gym', name: '체육관', sub: '농구 골대 · 뜀틀 · 매트 — 체육 대회 준비 중',
+    roomOpts(ctx) { return { floor: ctx.M.tex('cu:gymFloor', ctx.tex4.gymFloor(), 1, 1, { roughness: 0.5 }), wall: ctx.M.tex('cu:gymWall', ctx.tex4.gymWall(), 4, 1, { roughness: 0.85 }), ceiling: ctx.M.std('cu:gymCeil', { color: '#d9dbe0', roughness: 0.9 }), lights: 3 }; },
+    h: 3.6, // 천장이 높다 (농구 골대 2.75 m) — spec.size.h 로 쓴다
+    light: { preset: 'indoor', hemiI: 1.25 }, music: 'tense', stepSfx: 'step', windows: true, window: { side: 'north' },
+    people: SCHOOL_PEOPLE,
+  },
+  {
     id: 'pub', name: '회식집', sub: '불판 · 술 냉장고 · 노래방 기계 — 2차 가기 전',
     roomOpts(ctx) { return { floor: ctx.M.std('cu:pubFloor', { color: '#8a6a4e', roughness: 0.8 }), wall: ctx.M.cafeWall(), ceiling: ctx.M.std('cu:pubCeil', { color: '#3a2e28', roughness: 0.9 }) }; },
     light: 'indoor', music: 'lobby', stepSfx: 'step', windows: false,
-    people: OFFICE_PEOPLE,
+    people: PUB_PEOPLE,
   },
 ];
 for (const th of THEMES) th.items = ITEMS.filter((it) => it.themes === 'all' || it.themes.includes(th.id)).map((it) => it.id);
@@ -153,6 +195,17 @@ export function drawIcon(c2d, id, size) {
       for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, rad = i % 2 ? r2 : R; c.lineTo(cx + Math.cos(a) * rad, cy + Math.sin(a) * rad); }
       c.closePath(); c.fill(); c.stroke(); break;
     }
+    case 'locker': body(0.06); for (let i = 0; i < 5; i++) { c.fillStyle = ['#f0a33c', '#5ab0d8', '#7cc56a', '#ef7f7f', '#b48ee0'][i]; c.fillRect(x + w * (0.04 + i * 0.19), y + h * 0.55, w * 0.17, h * 0.35); } break;
+    case 'lab': body(0.08); rr(c, x + w * 0.62, y + h * 0.2, w * 0.25, h * 0.55, 3); c.fillStyle = '#7c838b'; c.fill(); circle(x + w * 0.2, cy, Math.min(w, h) * 0.12, '#8fd6ff'); circle(x + w * 0.38, cy, Math.min(w, h) * 0.12, '#ef6fa8'); break;
+    case 'serve': body(0.08); for (let i = 0; i < 4; i++) { rr(c, x + w * (0.06 + i * 0.235), y + h * 0.3, w * 0.2, h * 0.5, 3); c.fillStyle = ['#f4f1e6', '#e07a3a', '#8bbf5a', '#c9452f'][i]; c.fill(); } break;
+    case 'hoop': {
+      rr(c, x + w * 0.1, y, w * 0.8, h * 0.62, 4); c.fillStyle = col; c.fill(); c.strokeStyle = dk; c.lineWidth = Math.max(1, S * 0.04); c.stroke();
+      c.fillStyle = '#f3f3f1'; c.fillRect(x, y + h * 0.66, w, h * 0.06);
+      circle(cx, y + h * 0.84, Math.min(w, h) * 0.14, null, '#e8622a'); break;
+    }
+    case 'balls': body(0.12); for (let i = 0; i < 6; i++) circle(x + w * (0.2 + (i % 3) * 0.3), y + h * (0.3 + Math.floor(i / 3) * 0.4), Math.min(w, h) * 0.16, '#e8622a', '#9a3e16'); break;
+    case 'vault': body(0.2); c.fillStyle = '#f3f0e6'; rr(c, x + w * 0.12, y + h * 0.06, w * 0.76, h * 0.88, w * 0.2); c.fill(); c.fillStyle = '#d23a32'; c.fillRect(x + w * 0.12, y + h * 0.86, w * 0.76, h * 0.08); break;
+    case 'mat': body(0.15); c.strokeStyle = dk; c.lineWidth = lw * 0.7; for (const k of [0.33, 0.66]) { c.beginPath(); c.moveTo(x + w * k, y + 2); c.lineTo(x + w * k, y + h - 2); c.stroke(); } break;
     default: body(0.15);
   }
   if (it.wall) { c.fillStyle = '#5b5f68'; c.fillRect(S * 0.08, y - S * 0.06, S * 0.84, S * 0.05); } // 벽 표시 (그림 위쪽 = 벽)

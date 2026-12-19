@@ -9,6 +9,8 @@ import { makeProp, deskTopLayout, PROP_TYPES } from './art/props.js';
 import { makeProp2, tex2, addProps } from './art/props2.js';
 import { D3 } from './art/props3.js';
 addProps(D3); // 단계별로 부서지는 구조물 (props2 와 같은 가격 단위)
+import { D4, tex4 } from './art/props4.js';
+addProps(D4); // 내 맵 만들기: 학교 · 체육관 소품 (props2 와 같은 가격 단위)
 import { tex, canvasTex, KFONT } from './art/tex.js';
 import { FLOORS, FLOOR_BY_ID } from './floors/index.js';
 
@@ -287,7 +289,7 @@ function windowRow(F, { axis = 'z', at, side = -1, from, to, bays = 8, y0 = 0.8,
 // ---------------------------------------------------------------- the ctx handed to floor modules
 function makeCtx(F, spec, low) {
   const ctx = {
-    F, THREE, PI, V, low, spec, M, tex, tex2, canvasTex, KFONT, makeProp: makeAny,
+    F, THREE, PI, V, low, spec, M, tex, tex2, tex4, canvasTex, KFONT, makeProp: makeAny,
     get anchors() { return F.anchors; },
     size: spec.size,
     // ---- shell

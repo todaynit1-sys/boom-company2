@@ -47,7 +47,7 @@ export default async ({ ev, shot, log, step }) => {
       let wx = -W / 2 + 0.6; const wall = [];
       for (const it of wallItems) { wall.push([it.id, wx + it.w / 2]); wx += it.w + 0.4; }
       const spec = {
-        id: 'cu-test', label: 'C', name: '시험 방 · ' + T.name, sub: T.sub, size: { w: W, d: D, h: 3 },
+        id: 'cu-test', label: 'C', name: '시험 방 · ' + T.name, sub: T.sub, size: { w: W, d: D, h: T.h || 3 },
         light: T.light, music: T.music, stepSfx: T.stepSfx, challenges: [],
         build(ctx) {
           ctx.room(Object.assign({ w: W, d: D, elevators: false }, T.roomOpts(ctx)));
