@@ -69,7 +69,7 @@ export const ITEMS = [
   { id: 'noticeBoard', name: '게시판', cat: '장식', w: 1.5, d: 0.25, themes: ['school', 'gym'], wall: true, opts: { y: 1.1 }, col: '#c99a62', mark: 'board' },
   { id: 'paSpeaker', name: '방송 스피커', cat: '전자', w: 0.5, d: 0.25, themes: ['school', 'gym'], wall: true, opts: { y: 2.2 }, col: '#f1ede4', mark: 'speaker' },
   { id: 'mopBucket', name: '대걸레 양동이', cat: '장식', w: 0.5, d: 0.5, themes: ['school', 'gym'], col: '#f2c230', mark: 'circle' },
-  { id: 'labBench', name: '실험대', cat: '구조물', w: 1.75, d: 0.75, themes: ['school'], max: 9, col: '#24262b', mark: 'lab' },
+  { id: 'labBench', name: '실험대', cat: '구조물', w: 1.75, d: 0.75, themes: ['school'], max: 6, col: '#24262b', mark: 'lab' },
   { id: 'servingCounter', name: '급식 배식대', cat: '구조물', w: 2, d: 0.75, themes: ['school'], max: 2, col: '#c9ced4', mark: 'serve' },
   { id: 'trayStack', name: '식판 더미', cat: '놀거리', w: 0.5, d: 0.25, themes: ['school'], col: '#c9ced4', mark: 'box' },
   { id: 'shoeRack', name: '신발장', cat: '가구', w: 1.25, d: 0.5, themes: ['school', 'gym'], col: '#d2b285', mark: 'shelf' },

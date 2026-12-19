@@ -473,7 +473,7 @@ D4.cafeteriaTable = (g) => {
 
 // 풍금 (발로 밟는 옛 오르간)
 D4.organ = (g) => {
-  const wood = M('#6b3f26', 0.5), woodL = M('#8a5634', 0.5), dark = rubberM();
+  const wood = M('#6b3f26', 0.5), woodL = M('#8a5634', 0.5);
   const keys = texMat('organKeys', 256, 32, (x, w, h) => {
     x.fillStyle = '#f6f2e6'; x.fillRect(0, 0, w, h);
     x.fillStyle = '#9a948a'; for (let i = 0; i <= 28; i++) x.fillRect(i * w / 28, 0, 1, h);
@@ -485,9 +485,8 @@ D4.organ = (g) => {
   noShadow(add(g, planeG(0.98, 0.15), keys, 0, 0.762, 0.2, -PI / 2));
   B(g, 1.1, 0.12, 0.03, woodL, 0, 0.76, 0.075);
   for (const sx of [-1, 1]) B(g, 0.06, 0.7, 0.06, wood, sx * 0.5, 0, 0.27);
-  for (const sx of [-1, 1]) B(g, 0.14, 0.03, 0.2, dark, sx * 0.12, 0.04, 0.14, 0.25);
+  for (const sx of [-1, 1]) B(g, 0.14, 0.03, 0.2, woodL, sx * 0.12, 0.04, 0.14, 0.25);
   B(g, 0.6, 0.26, 0.02, woodL, 0, 0.88, -0.02, -0.25);
-  B(g, 0.26, 0.18, 0.006, M('#f3efe2', 0.8), 0.04, 0.92, 0.0, -0.25);
   return { name: '풍금', mass: 70, price: 700000, material: 'wood' };
 };
 
@@ -517,10 +516,9 @@ D4.cleaningLocker = (g) => {
     for (let i = 0; i < 4; i++) B(g, 0.22, 0.014, 0.01, dk, sx * 0.2, 1.45 + i * 0.05, Dp / 2 + 0.003);
     B(g, 0.02, 0.12, 0.03, steelM(), sx * 0.05, 0.92, Dp / 2 + 0.012);
   }
-  noShadow(add(g, planeG(0.34, 0.08), texMat('cleanTag', 128, 32, (x, w, h) => { x.fillStyle = '#ffffff'; x.fillRect(0, 0, w, h); x.fillStyle = '#2b2d33'; fitText(x, '청소 도구함', w / 2, h / 2 + 1, w - 8, 20); }, {}, 0.8), -0.2, 1.33, Dp / 2 + 0.004));
   // 빗자루
-  rod(g, 0.013, M('#d8b06a', 0.6), [0.28, 0.12, Dp / 2 + 0.16], [0.33, 1.4, Dp / 2 + 0.03], 6);
-  RB(g, 0.24, 0.14, 0.06, 0.02, M('#c8433a', 0.8), 0.28, 0, Dp / 2 + 0.17, 1);
+  rod(g, 0.013, steelM(), [0.28, 0.12, Dp / 2 + 0.16], [0.33, 1.4, Dp / 2 + 0.03], 6);
+  RB(g, 0.24, 0.14, 0.06, 0.02, dk, 0.28, 0, Dp / 2 + 0.17, 1);
   return { name: '청소 도구함', mass: 35, price: 180000, material: 'metal' };
 };
 
@@ -777,14 +775,14 @@ D4.cushion = (g) => {
 
 // 소주 상자 더미 (초록 플라스틱 상자 둘 + 병목)
 D4.sojuCrate = (g) => {
-  const crate = M('#2f8f4a', 0.55), dark = M('#1d3a26', 0.7), neck = M('#5fbf7a', 0.15, 0, { transparent: true, opacity: 0.75 }, 'cuSojuNeck');
+  const crate = M('#2f8f4a', 0.55), dark = M('#1d3a26', 0.7), neck = M('#4fae6a', 0.2); // (불투명: 투명 재질은 묶어 그리지 못한다)
+  // (그룹 없이 한 덩어리로 그려야 같은 상자끼리 묶어 그린다)
   for (let k = 0; k < 2; k++) {
     const y = k * 0.28, ry = k ? 0.08 : 0;
-    const L = grp(g, 0, y, 0, 0, ry, 0);
-    RB(L, 0.44, 0.27, 0.32, 0.015, crate, 0, 0, 0, 1);
-    noShadow(add(L, planeG(0.4, 0.28), dark, 0, 0.271, 0, -PI / 2));
-    if (k === 1) for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) C(L, 0.022, 0.03, 0.08, neck, -0.15 + i * 0.1, 0.24, -0.09 + j * 0.09, 8);
+    RB(g, 0.44, 0.27, 0.32, 0.015, crate, 0, y, 0, 1, 0, ry, 0);
+    noShadow(add(g, planeG(0.4, 0.28), dark, 0, y + 0.271, 0, -PI / 2, 0, ry));
   }
+  for (let i = 0; i < 4; i++) for (let j = 0; j < 3; j++) { const x = -0.15 + i * 0.1, z = -0.09 + j * 0.09; C(g, 0.022, 0.03, 0.08, neck, x * Math.cos(0.08) + z * Math.sin(0.08), 0.52, z * Math.cos(0.08) - x * Math.sin(0.08), 8); }
   return { name: '소주 상자', mass: 14, price: 80000, material: 'plastic' };
 };
 

@@ -509,8 +509,8 @@ const LAYOUT = {
     } else {
       F.put('labBench', 0, -hd + 1.25, 0); F.spot(0, -hd + 0.45, 0, notBoss);
       F.put('anatomyModel', hw - 0.6, -hd + 0.6, 0); F.put('globe', -hw + 0.7, -hd + 0.8, 0);
-      const cols = rowsOf(-hw + 1.4, hw - 1.4, 2.7, 1.75), rows = [];
-      for (let z = -hd + 3.5; z + 1.2 <= hd - 1.8; z += 2.45) rows.push(z);
+      const cols = rowsOf(-hw + 1.4, hw - 1.4, 3.4, 1.75), rows = []; cols.splice(0, Math.max(0, (cols.length - 3) >> 1)); cols.length = Math.min(cols.length, 3); // (실험대는 한 맵에 6개까지: 앞 1 + 학생 5)
+      for (let z = -hd + 3.5; z + 1.2 <= hd - 1.8 && rows.length < 2; z += 2.9) rows.push(z);
       for (const z of rows) for (const x of cols) {
         if (!F.put('labBench', x, z, 0)) continue;
         for (const dx of [-0.45, 0.45]) { F.put('stool', x + dx, z + 0.75, 0); F.put('stool', x + dx, z - 0.75, 0); }
