@@ -471,4 +471,11 @@ export function setFloorSky(F, time) {
 export const FLOOR_INFO = Object.fromEntries(FLOORS.map((f) => [f.id, { id: f.id, label: f.label, sub: f.sub || '', name: f.name || f.id, key: f.key || null, placeholder: !!f.placeholder, outside: !!f.outside }]));
 // elevator stops only — spec.outside areas (the street) are reached through a door (spec.portals, main.js)
 export const FLOOR_LIST = FLOORS.filter((f) => !f.outside).map((f) => FLOOR_INFO[f.id]);
+// 엘리베이터 목록 밖의 층 spec 을 실행 중에 등록 (내 맵 만들기 · 시험용 방). 같은 id 로 다시 부르면 바꿔 끼운다.
+// FLOORS · FLOOR_LIST(엘리베이터 판)에는 넣지 않는다 → buildFloor(id) · FLOOR_INFO[id] 로만 쓴다.
+export function registerFloor(spec) {
+  FLOOR_BY_ID[spec.id] = spec;
+  FLOOR_INFO[spec.id] = { id: spec.id, label: spec.label || '', sub: spec.sub || '', name: spec.name || spec.id, key: null, placeholder: false, outside: true, custom: true };
+  return spec;
+}
 export { FLOORS, FLOOR_BY_ID };
