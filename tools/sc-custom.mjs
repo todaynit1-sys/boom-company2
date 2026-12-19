@@ -5,6 +5,7 @@
 //   PC:   PPG_BASE=http://localhost:4262 timeout 240 node tools/drive.mjs tools/sc-custom.mjs <out> 1280x720
 //   터치: PPG_BASE=http://localhost:4262 timeout 240 node tools/drive.mjs tools/sc-custom.mjs <out> 844x390 touch=1
 //   세로: PPG_BASE=http://localhost:4262 timeout 240 node tools/drive.mjs tools/sc-custom.mjs <out> 390x844 touch=1
+//   PC 전체는 240초를 넘으니 나눠서: only=edit (꾸미기 · 저장 · 링크) / only=play (자동 채운 회사 방으로 해 보기 · 1분 난동 · 청구서)
 import { makeInput } from './inp.mjs';
 export default async ({ ev, shot, log, sleep, send, step, W, H }) => {
   const I = makeInput({ send, ev, sleep });
@@ -12,6 +13,7 @@ export default async ({ ev, shot, log, sleep, send, step, W, H }) => {
   const expect = (c, msg) => { if (!c) { fails.push(msg); log('FAIL', msg); } else log('ok', msg); };
   const touch = await ev('document.documentElement.classList.contains("touch")');
   const full = !touch && W >= H;
+  const only = await ev('new URLSearchParams(location.search).get("only")');
   const BASE = (process.env.PPG_BASE || 'http://localhost:4260').replace(/\/$/, '');
   const ED = (expr) => ev(`(() => { const E = __ppg.custom.ed(); return ${expr}; })()`);
   const st = () => ED('E ? E.state() : null');
@@ -42,6 +44,17 @@ export default async ({ ev, shot, log, sleep, send, step, W, H }) => {
   await I.waitFor('!document.getElementById("title").hidden && document.getElementById("boot").hidden', 20000);
   await ev('localStorage.removeItem("ppg.maps"); true');
   const save0 = await ev('localStorage.getItem("ppg.save")');
+  let s, saved = null, link = null;
+  if (only === 'play') {
+    // (꾸미기 부분 건너뛰기: 보통 크기 회사 방을 자동으로 채워 바로 2단계로)
+    await tapSel('#t-custom');
+    await waitOpen(1);
+    await tapSel('.ce-seg [data-size="m"]');
+    await tapSel('.ce-next');
+    await waitOpen(2);
+    s = await st();
+    expect(s.map.items.length >= 15, 'only=play: auto-filled room ' + s.map.items.length);
+  } else {
 
   // ------------------------------------------------ 첫 화면 카드 → 꾸미기 1단계
   expect(!!(await I.rect('#t-custom')), 'title card "내 맵 만들기" visible');
@@ -68,7 +81,7 @@ export default async ({ ev, shot, log, sleep, send, step, W, H }) => {
   await shot('cu-1-step1');
   await tapSel('.ce-next-empty');
   await waitOpen(2);
-  let s = await st();
+  s = await st();
   expect(s.map.items.length === 0 && s.map.name.indexOf('<') < 0 && s.map.name.length > 0, `step 2, empty room, name "${s.map.name}"`);
 
   // ------------------------------------------------ 실제 클릭으로 물건 · 사람 놓기
@@ -139,7 +152,6 @@ export default async ({ ev, shot, log, sleep, send, step, W, H }) => {
   await shot(touch ? (H > W ? 'cu-3-editor-portrait' : 'cu-3-editor-touch') : 'cu-3-editor-pc');
   await tap(await scr(s.map.people[0].x, s.map.people[0].z)); // (그대로)
 
-  let saved = null, link = null;
   if (full) {
     // ------------------------------------------------ 저장 → 새로 고침해도 남음
     await clickText('.ce-play .btn', '저장');
@@ -232,9 +244,18 @@ export default async ({ ev, shot, log, sleep, send, step, W, H }) => {
     await tapSel('.ce-slot[data-slot="0"]');
     await waitOpen(2);
   }
+  } // (only !== 'play')
+  if (only === 'edit') {
+    const errs0 = await ev('__ppg.errors.length');
+    expect(errs0 === 0, '__ppg.errors empty: ' + errs0);
+    log(fails.length ? `FAILED ${fails.length}: ${fails.join(' | ')}` : 'ALL OK');
+    if (fails.length) throw new Error(fails.length + ' checks failed');
+    return;
+  }
 
   // ------------------------------------------------ 해 보기 (자유 난동): 3D 에 그 자리, 부서지고 돈이 오름
-  const map = (await st()).map;
+  // (only=play: 자동 채운 맵은 아직 검사 전 — 해 보기가 검사한 모양으로 바꾸므로 그 모양과 견준다. 시작 방향 π → 3.14)
+  const map = only === 'play' ? await ev('__ppg.custom.cm.validate(__ppg.custom.ed().state().map)') : (await st()).map;
   await ev('__ppg.fast = true; true');
   await clickText('.ce-play .btn', '해 보기 — 자유 난동');
   await I.waitFor('__ppg.state().floor === "custom" && __ppg.state().scene === "free"', 20000);

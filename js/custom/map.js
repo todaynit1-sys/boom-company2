@@ -102,10 +102,12 @@ export const rot4 = (r) => (((Math.round(num(r)) % 4) + 4) % 4);
 // 벽 물건: 붙은 벽 → 방 쪽을 보는 r (north = z −, r 0 은 +z 를 본다)
 const WALL_R = { north: 0, west: 1, south: 2, east: 3 };
 const R_WALL = ['north', 'west', 'south', 'east'];
-// 어느 벽에 붙일지: 가장 가까운 벽 (창이 있는 벽은 뺀다)
+// 어느 벽에 붙일지: 가장 가까운 벽 (창이 있는 벽은 뺀다 — noWall = 벽 이름 하나 또는 목록)
 export function nearestWall(map, x, z, noWall = null) {
   const hw = map.w / 2, hd = map.d / 2;
-  const c = [['north', z + hd], ['south', hd - z], ['west', x + hw], ['east', hw - x]].filter(([s]) => s !== noWall);
+  const no = Array.isArray(noWall) ? noWall : noWall ? [noWall] : [];
+  let c = [['north', z + hd], ['south', hd - z], ['west', x + hw], ['east', hw - x]].filter(([s]) => !no.includes(s));
+  if (!c.length) c = [['north', z + hd], ['south', hd - z], ['west', x + hw], ['east', hw - x]];
   c.sort((a, b) => a[1] - b[1]);
   return c[0][0];
 }
@@ -133,6 +135,7 @@ export function inRoom(map, f, pad = 0.01) { return Math.abs(f.cx) + f.hx <= map
 // 무게 = 방 바탕 + 종류마다 TYPE_W + 물건마다 W[t] (없으면 W_DEF). 어림값이다 — 놀이 화면의 실제 호출과 대략 맞춘다.
 export const WEIGHT = {
   ROOM: 40, TYPE: 4, DEF: 2.5, // (맞춤 시험: 물건 55개 방 → 어림 ≈ 실제 210 안팎)
+  AD: 8, // 자동 광고판 하나 (판 · 틀 · 불빛 · 브래킷 · 그림자): adCount(map) 개 — 방 바탕에 더한다
   W: { aquarium: 85, printer: 25, serverRack: 7, vending: 6, drinkVend: 6, glassPane: 4, tv: 4, karaoke: 6,
     blackboard: 3, lockers: 3, labBench: 3, servingCounter: 3, basketHoop: 3, bleachers: 4, payCounter: 4 },
 };
@@ -143,7 +146,7 @@ export function budget() { return budgetNow; }
 export function weight(map, extra = null) {
   const its = extra ? map.items.concat([extra]) : map.items;
   const types = new Set();
-  let w = WEIGHT.ROOM;
+  let w = WEIGHT.ROOM + adCount(map) * WEIGHT.AD;
   for (const q of its) { types.add(q.t); w += WEIGHT.W[q.t] != null ? WEIGHT.W[q.t] : WEIGHT.DEF; }
   return Math.round(w + types.size * WEIGHT.TYPE);
 }
@@ -155,7 +158,7 @@ export function itemBlocked(map, o, skip = null) {
   const def = CAT && CAT.IB[o.t]; if (!def) return '모르는 물건';
   const f = footprint(def, o);
   if (!inRoom(map, f)) return '방 밖이에요';
-  if (def.wall && winSide(map) && R_WALL[rot4(o.r)] === winSide(map)) return '창이 있는 벽이에요';
+  if (def.wall && winSides(map).includes(R_WALL[rot4(o.r)])) return '창이 있는 벽이에요';
   if (!def.wall && rectCircle(f, map.spawn.x, map.spawn.z, SPAWN_R)) return '시작 위치 둘레는 비워 둬요';
   // 무거운 물건은 한 맵에 def.max 개까지 (catalog.js: 묶어 그리기가 안 되는 것)
   if (def.max > 0 && map.items.filter((q) => q.t === o.t && q !== o && q !== skip).length >= def.max) return `${def.name}은(는) ${def.max}개까지예요`;
@@ -183,12 +186,180 @@ export function spawnBlocked(map, s) {
   for (const p of map.people) if (Math.hypot(p.x - s.x, p.z - s.z) < SPAWN_R) return '사람이 가까워요';
   return '';
 }
-// 창 (테마가 창을 원하면 그 벽: 기본 north)
-export function winSide(map) {
+// 창 (테마가 창을 원하면 그 벽: 기본 north). 방이 보통 크기 이상이고 테마가 window.more 를 주면 그 옆 벽도 창.
+// 창 벽에는 벽 물건을 못 붙이고, 자동 채우기 · 광고판도 피한다.
+const SIDES4 = ['north', 'south', 'west', 'east'];
+const OPP = { north: 'south', south: 'north', west: 'east', east: 'west' };
+export const MID_AREA = 150; // (보통 16×12 = 192 · 작게 12×9 = 108)
+export const BIG_AREA = 300; // (크게 22×16 = 352)
+export function winSides(map) {
   const th = CAT && CAT.TB[map.theme];
-  if (!th || !th.windows) return null;
-  const s = th.window && th.window.side;
-  return s === 'south' || s === 'west' || s === 'east' ? s : 'north';
+  if (!th || !th.windows) return [];
+  const o = th.window || {};
+  const s0 = SIDES4.includes(o.side) ? o.side : 'north';
+  const out = [s0];
+  if (SIDES4.includes(o.more) && o.more !== s0 && o.more !== OPP[s0] && map.w * map.d >= MID_AREA) out.push(o.more);
+  return out;
+}
+// (예전 이름: 첫 창 벽 하나)
+export function winSide(map) { return winSides(map)[0] || null; }
+
+// ---------------------------------------------------------------- 광고판 (맵에 저장하지 않는다: 놀 때 · 꾸밀 때 맵에서 같은 자리를 계산)
+// 협찬 ailab 판 1개는 언제나, 보통 크기 이상이면 지어낸 광고 1개 더(다른 벽), 큰 방이면 세워 둔 광고판 1개.
+// 자리: 창 벽 · 벽 물건(높이까지 보고) · 벽에 붙은 키 큰 바닥 물건을 피한 빈 벽 구간. 시작 위치가 보는 벽부터.
+// 벽에 자리가 없으면 세워 둔 광고판으로 빈 바닥(시작 위치 · 사람과 떨어진 곳)에.
+// FAKE_ADS = js/art/ads.js 의 ADS 중 지어낸 광고 (협찬 빼고 · 실제 상표 없음). 이 파일은 three 를 안 쓰므로 이름만 적어 둔다.
+export const FAKE_ADS = ['ask', 'kaltoe', 'cafe', 'approval', 'ramen'];
+export const SPONSOR_AD = 'ailab';
+const AD_ASPECT = { ailab: 1672 / 941 }; // (지어낸 광고 3 : 2)
+export const AD_Y = 1.05;                 // 벽걸이 판 아랫단 높이
+const AD_FR = 0.045 * 2 + 0.02;           // 판 틀 + 아래 띄움 (art/props2.js adBoard)
+const TALL_H = 1.15;                      // 이보다 높은 바닥 물건이 벽 앞에 있으면 판을 가린다
+const NEAR_WALL = 0.7;                    // 벽에서 이만큼 안에 있는 바닥 물건만 본다
+const CORNER = 0.35;                      // 모서리에서 띄울 거리
+function adSize(ad, w) { const h = w / (AD_ASPECT[ad] || 1.5); return { fw: w + 0.09, top: AD_Y + h + AD_FR }; }
+export function adCount(map) { const a = map.w * map.d; return 1 + (a >= MID_AREA ? 1 : 0) + (a >= BIG_AREA ? 1 : 0); }
+// 맵마다 정해진 수 (이름 · 테마 · 크기 — 물건을 놓아도 광고가 바뀌지 않게)
+function mapSeed(map) {
+  const s = `${map.name}|${map.theme}|${map.w}x${map.d}`;
+  let h = 2166136261;
+  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
+  return h >>> 0;
+}
+// 벽 위치 · 방 쪽 방향 · 벽을 따라가는 좌표 (north/south = x, west/east = z)
+function wallGeo(map, s) {
+  const hw = map.w / 2, hd = map.d / 2;
+  const ns = s === 'north' || s === 'south';
+  return { ns, L: ns ? map.w : map.d, at: s === 'north' ? -hd : s === 'south' ? hd : s === 'west' ? -hw : hw, r: WALL_R[s], n: [[0, 1], [1, 0], [0, -1], [-1, 0]][WALL_R[s]] };
+}
+// 그 벽에서 판을 가리는 구간 [a0, a1] (band = 판 높이 [y0, y1])
+function wallBlocks(map, s, band) {
+  const g = wallGeo(map, s), out = [];
+  for (const q of map.items) { const iv = blockOn(map, g, s, band, q); if (iv) out.push(iv); }
+  return out;
+}
+// 물건 q 가 벽 s 의 판 높이 band 를 가리면 그 벽을 따라가는 구간, 아니면 null
+function blockOn(map, g, s, band, q) {
+  const d = CAT.IB[q.t]; if (!d) return null;
+  const f = footprint(d, q);
+  if (d.wall) {
+    if (R_WALL[rot4(q.r)] !== s) return null;
+    const y = d.opts && d.opts.y != null ? d.opts.y : d.y != null ? d.y : 1.4, h = d.h || 0.8;
+    if (y > band[1] + 0.03 || y + h < band[0] - 0.03) return null; // (높이가 안 겹침: 위의 유도등 · 점수판)
+  } else {
+    if ((d.h || 1) <= TALL_H) return null;
+    const gap = g.ns ? Math.abs(g.at - f.cz) - f.hz : Math.abs(g.at - f.cx) - f.hx; // 벽에서 떨어진 거리
+    if (gap > NEAR_WALL) return null;
+  }
+  const c = g.ns ? f.cx : f.cz, h2 = g.ns ? f.hx : f.hz;
+  return [c - h2, c + h2];
+}
+// 자동 채우기가 비워 둘 광고판 자리: 지금 맵으로 자리를 정해 두고, 그 자리를 가리는 물건은 놓지 않는다
+function adZones(map) {
+  return adSlots(map).map((a) => {
+    if (a.stand) return { foot: a.foot };
+    const top = adSize(a.ad, a.w).top;
+    return { side: a.side, g: wallGeo(map, a.side), band: [AD_Y, top], a0: a.a - a.half, a1: a.a + a.half };
+  });
+}
+function zoneHit(map, zones, q) {
+  const d = CAT.IB[q.t]; if (!d) return false;
+  for (const z of zones) {
+    if (z.foot) { if (!d.wall && overlap(footprint(d, q), z.foot, -0.1)) return true; continue; }
+    const iv = blockOn(map, z.g, z.side, z.band, q);
+    if (iv && iv[1] > z.a0 && iv[0] < z.a1) return true;
+  }
+  return false;
+}
+// 구간 목록을 피해 half 폭이 들어가는 a 중 pref 에 가장 가까운 것 (없으면 null)
+function freeAlong(L, half, blocks, pref = 0) {
+  const lo = -L / 2 + CORNER + half, hi = L / 2 - CORNER - half;
+  if (hi < lo) return null;
+  let best = null;
+  for (let a = snap(lo, 0.05); a <= hi + 1e-6; a += 0.05) {
+    if (a < lo - 1e-6) continue;
+    if (blocks.some(([b0, b1]) => a + half > b0 + 0.02 && a - half < b1 - 0.02)) continue;
+    if (best == null || Math.abs(a - pref) < Math.abs(best - pref)) best = a;
+  }
+  return best == null ? null : +best.toFixed(3);
+}
+// 세워 둔 판의 바닥 자리 (받침 · 판 · 사선 받침이 차지하는 곳)
+function standFoot(x, z, r, w) { const odd = r % 2 === 1, hx = (w + 0.09) / 2 + 0.06, hz = 0.32; return { cx: x, cz: z, hx: odd ? hz : hx, hz: odd ? hx : hz }; }
+function standOk(map, f, taken) {
+  if (!inRoom(map, f, -0.02)) return false;
+  if (rectCircle(f, map.spawn.x, map.spawn.z, 2.4)) return false;
+  for (const p of map.people) if (rectCircle(f, p.x, p.z, P_R + 0.6)) return false;
+  for (const q of map.items) { const d = CAT.IB[q.t]; if (d && !d.wall && overlap(f, footprint(d, q), -0.1)) return false; }
+  for (const t of taken) if (t.foot && overlap(f, t.foot, -0.3)) return false;
+  return true;
+}
+// 시작 위치가 보는 쪽부터 (앞 → 옆 → 뒤)
+function wallOrder(map, sides) {
+  const fx = Math.sin(map.spawn.r), fz = Math.cos(map.spawn.r);
+  return sides.map((s) => {
+    const g = wallGeo(map, s), cx = g.ns ? 0 : g.at, cz = g.ns ? g.at : 0;
+    const dx = cx - map.spawn.x, dz = cz - map.spawn.z, L = Math.hypot(dx, dz) || 1;
+    return { s, k: (dx * fx + dz * fz) / L };
+  }).sort((a, b) => b.k - a.k).map((o) => o.s);
+}
+// 광고판 자리 목록: [{ ad, stand, w, x, z, rotY, side?, a?, half? , foot? }] — 벽걸이 (x, z) = 벽면 위의 점, 세운 판 (x, z) = 받침 한가운데
+export function adSlots(map) {
+  if (!CAT || !map) return [];
+  const n = adCount(map), seed = mapSeed(map);
+  const N = FAKE_ADS.length, i1 = seed % N, i2 = (i1 + 1 + ((seed >>> 8) % (N - 1))) % N; // (둘은 언제나 다른 광고)
+  const want = [{ ad: SPONSOR_AD, w: 1.6 }];
+  if (n >= 2) want.push({ ad: FAKE_ADS[i1], w: 1.5 });
+  if (n >= 3) want.push({ ad: FAKE_ADS[i2], w: 1.7, stand: true });
+  const wins = winSides(map), open = wallOrder(map, SIDES4.filter((s) => !wins.includes(s)));
+  const out = [], used = {};
+  const side3 = open.slice(1, -1).concat(open.slice(0, 1), open.length > 1 ? open.slice(-1) : []);
+  const putStand = (o) => {
+    // 벽에 등 대고 (빈 벽 구간 · 창 벽 빼고: 옆 벽 → 앞 벽 → 뒤 벽), 그다음 아무 빈 바닥 (시작 위치 쪽을 보게)
+    for (const s of side3) {
+      const g = wallGeo(map, s), half = (o.w + 0.09) / 2 + 0.06;
+      const blocks = wallBlocks(map, s, [0, 2.3]).concat(used[s] || []);
+      const lo = -g.L / 2 + CORNER + half, hi = g.L / 2 - CORNER - half;
+      const cand = [];
+      for (let a = snap(lo, 0.25); a <= hi + 1e-6; a += 0.25) if (a >= lo - 1e-6 && !blocks.some(([b0, b1]) => a + half > b0 && a - half < b1)) cand.push(a);
+      cand.sort((p, q) => Math.abs(p) - Math.abs(q));
+      for (const a of cand) {
+        const off = 0.34, x = g.ns ? a : g.at + g.n[0] * off, z = g.ns ? g.at + g.n[1] * off : a;
+        const foot = standFoot(x, z, g.r, o.w);
+        if (!standOk(map, foot, out)) continue;
+        (used[s] || (used[s] = [])).push([a - half, a + half]);
+        out.push(Object.assign({}, o, { stand: true, x: +x.toFixed(3), z: +z.toFixed(3), rotY: g.r * PI / 2, side: s, a, half, foot }));
+        return true;
+      }
+    }
+    const hw = map.w / 2, hd = map.d / 2;
+    for (let k = 0; k < 400; k++) {
+      const x = snap(((k * 0.618034) % 1 * 2 - 1) * (hw - 1.2), 0.25), z = snap((((k * 0.381966 + 0.5) % 1) * 2 - 1) * (hd - 1.2), 0.25);
+      const ang = Math.atan2(map.spawn.x - x, map.spawn.z - z), r = rot4(ang / (PI / 2));
+      const foot = standFoot(x, z, r, o.w);
+      if (!standOk(map, foot, out)) continue;
+      out.push(Object.assign({}, o, { stand: true, x, z, rotY: r * PI / 2, foot }));
+      return true;
+    }
+    return false;
+  };
+  for (const o of want) {
+    if (o.stand) { putStand(o); continue; }
+    const { fw, top } = adSize(o.ad, o.w), half = fw / 2 + 0.1;
+    // 앞 벽부터, 이미 판이 걸린 벽은 뒤로 (판끼리 다른 벽에)
+    const order = open.filter((s) => !used[s]).concat(open.filter((s) => used[s]));
+    let done = false;
+    for (const s of order) {
+      const g = wallGeo(map, s);
+      const a = freeAlong(g.L, half, wallBlocks(map, s, [AD_Y, top]).concat(used[s] || []), 0);
+      if (a == null) continue;
+      (used[s] || (used[s] = [])).push([a - half - 0.3, a + half + 0.3]);
+      const x = g.ns ? a : g.at, z = g.ns ? g.at : a;
+      out.push(Object.assign({}, o, { stand: false, x, z, rotY: g.r * PI / 2, side: s, a, half }));
+      done = true; break;
+    }
+    if (!done) putStand(Object.assign({}, o, { w: o.ad === SPONSOR_AD ? 1.6 : 1.7 }));
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- 검사: 무엇을 받아도 안전한 맵을 돌려준다
@@ -220,7 +391,7 @@ export function validate(raw) {
     const x = Number(q.x), z = Number(q.z);
     if (!Number.isFinite(x) || !Number.isFinite(z) || Math.abs(x) > map.w / 2 + 0.01 || Math.abs(z) > map.d / 2 + 0.01) continue;
     let it = { t: def.id, x: snap(x), z: snap(z), r: rot4(q.r) };
-    if (def.wall) { const w = snapWall(map, def, x, z, nearestWall(map, x, z, winSide(map))); it = { t: def.id, x: w.x, z: w.z, r: w.r }; }
+    if (def.wall) { const w = snapWall(map, def, x, z, nearestWall(map, x, z, winSides(map))); it = { t: def.id, x: w.x, z: w.z, r: w.r }; }
     if (itemBlocked(map, it)) continue;
     map.items.push(it);
   }
@@ -345,26 +516,30 @@ export function autoFill(map, rnd = Math.random, opt = {}) {
 }
 function filler(map, th, rnd) {
   const ids = th.items.filter((id) => CAT.IB[id]);
-  const hw = map.w / 2, hd = map.d / 2, side = winSide(map);
+  const hw = map.w / 2, hd = map.d / 2, wins = winSides(map), side = wins[0] || null;
   const SIDES = ['north', 'south', 'west', 'east'];
   const F = {
-    map, th, rnd, ids, hw, hd, side, spots: [],
+    map, th, rnd, ids, hw, hd, side, wins, spots: [],
+    isWin: (s) => wins.includes(s),
     has: (id) => ids.includes(id),
     pick: (a) => a[(rnd() * a.length) | 0],
     n: (t) => map.items.filter((q) => q.t === t).length,
     full: () => map.items.length >= LIMITS.items,
-    push(it) { if (itemBlocked(map, it) || tooHeavy(map, it)) return false; map.items.push(it); return true; },
+    push(it) { if (itemBlocked(map, it) || tooHeavy(map, it) || (F.zones.length && zoneHit(map, F.zones, it))) return false; map.items.push(it); return true; },
+    // 광고판 자리 맡아 두기 (이 뒤로 놓는 것은 그 자리를 가리지 않는다) — 테마 배치의 큰 틀을 놓은 다음에 부른다
+    zones: [],
+    reserveAds() { F.zones = []; F.zones = adZones(map); F.reserved = true; },
     // 바닥 물건 (x, z) = 자리 한가운데 · 벽 물건이면 가장 가까운 벽
     put(t, x, z, r = 0) {
       if (!F.has(t) || F.full()) return false;
       const def = CAT.IB[t];
       let it = { t, x: snap(x), z: snap(z), r: rot4(r) };
-      if (def.wall) { const w = snapWall(map, def, x, z, nearestWall(map, x, z, side)); it = { t, x: w.x, z: w.z, r: w.r }; }
+      if (def.wall) { const w = snapWall(map, def, x, z, nearestWall(map, x, z, wins)); it = { t, x: w.x, z: w.z, r: w.r }; }
       return F.push(it);
     },
     // 벽 물건을 정한 벽에 (a = 벽을 따라가는 좌표)
     wall(t, s, a) {
-      if (!F.has(t) || s === side || F.full() || !CAT.IB[t].wall) return false;
+      if (!F.has(t) || wins.includes(s) || F.full() || !CAT.IB[t].wall) return false;
       const ns = s === 'north' || s === 'south';
       const w = snapWall(map, CAT.IB[t], ns ? a : (s === 'west' ? -hw : hw), ns ? (s === 'north' ? -hd : hd) : a, s);
       return F.push({ t, x: w.x, z: w.z, r: w.r });
@@ -382,7 +557,7 @@ function filler(map, th, rnd) {
     },
     // 벽 쪽에 목록에서 골라 want 개 (창 벽은 뺀다)
     edge(list, want, sides = SIDES) {
-      list = list.filter(F.has); sides = sides.filter((s) => s !== side);
+      list = list.filter(F.has); sides = sides.filter((s) => !wins.includes(s));
       let n = 0;
       for (let k = 0; k < want * 6 && n < want && list.length && sides.length && !F.full(); k++) {
         const s = F.pick(sides), L = s === 'north' || s === 'south' ? hw : hd;
@@ -391,7 +566,8 @@ function filler(map, th, rnd) {
       return n;
     },
     walls(list, want, sides = SIDES) {
-      list = list.filter((t) => F.has(t) && CAT.IB[t].wall); sides = sides.filter((s) => s !== side);
+      if (!F.reserved) F.reserveAds(); // (나머지 채우기 전에 광고판 자리부터)
+      list = list.filter((t) => F.has(t) && CAT.IB[t].wall); sides = sides.filter((s) => !wins.includes(s));
       want -= map.items.filter((q) => list.includes(q.t)).length; // (여러 번 불러도 늘어나지 않게)
       let n = 0;
       for (let k = 0; k < want * 6 && n < want && list.length && sides.length && !F.full(); k++) {
@@ -402,6 +578,7 @@ function filler(map, th, rnd) {
     },
     // 작은 것 흩뿌리기 (box = [x0, x1, z0, z1] 안에서)
     scatter(list, want, box = null) {
+      if (!F.reserved) F.reserveAds();
       list = list.filter((t) => F.has(t) && !CAT.IB[t].wall);
       const b = box || [-hw + 0.5, hw - 0.5, -hd + 0.5, hd - 0.5];
       want -= map.items.filter((q) => list.includes(q.t) && Math.abs(q.x - (b[0] + b[1]) / 2) <= (b[1] - b[0]) / 2 + 0.5 && Math.abs(q.z - (b[2] + b[3]) / 2) <= (b[3] - b[2]) / 2 + 0.5).length;
@@ -438,8 +615,9 @@ function fillOffice(F) {
       if (seat) tryItem(seat, x + (rnd() - 0.5) * 0.4, z + def.d / 2 + 0.55, 2);
     }
   }
+  F.reserveAds(); // (책상 줄 다음, 벽 가구 전에: 광고판 벽 자리를 비워 둔다)
   const tall = ids.filter((id) => { const d = CAT.IB[id]; return !d.wall && !TABLES.includes(id) && (d.cat === '구조물' || d.cat === '전자' || (d.cat === '가구' && Math.max(d.w, d.d) >= 1)) && Math.max(d.w, d.d) >= 0.75; });
-  const sides = ['north', 'south', 'west', 'east'].filter((s) => s !== F.side);
+  const sides = ['north', 'south', 'west', 'east'].filter((s) => !F.isWin(s));
   const nWall = Math.round((map.w + map.d) / 3);
   for (let k = 0; k < nWall * 3 && tall.length; k++) {
     const t = pick(tall), def = CAT.IB[t], side = pick(sides);
@@ -547,7 +725,7 @@ const LAYOUT = {
     F.scatter(['megaphone', 'trophy', 'trashcan', 'mopBucket'], 2, [-hw + 1.7, -1.9, -hd + 1.5, -hd + 2.2]);
     F.scatter(['megaphone', 'cone', 'trophy'], 2, [1.9, hw - 1.7, -hd + 1.5, -hd + 2.2]);
   },
-  // ---- 회식집 (창 없음, 동쪽 = 노래방 구석, 남쪽 = 좌식 · 계산대)
+  // ---- 회식집 (서쪽 = 가게 앞 통유리, 동쪽 = 노래방 구석, 남쪽 = 좌식 · 계산대)
   pub(F) {
     const { hw, hd, rnd } = F;
     // 노래방 구석
@@ -557,7 +735,7 @@ const LAYOUT = {
     // 술 냉장고 · 상자
     F.back('sojuFridge', 'north', -hw + 0.75); F.back('sojuFridge', 'north', -hw + 2.1);
     F.put('sojuCrate', -hw + 3.15, -hd + 0.35, 0); F.put('sojuCrate', -hw + 3.7, -hd + 0.35, 1);
-    F.wall('pubMenu', 'north', 0); F.wall('pubMenu', 'west', 0); F.wall('neonSign', 'west', -hd + 2.2);
+    F.wall('pubMenu', 'north', 0); F.wall('pubMenu', 'south', -hw + 2.4); F.wall('neonSign', 'south', 0.6); // (서쪽 = 가게 앞 통유리)
     // 계산대 (남동, 뒤에 이모님)
     F.back('payCounter', 'south', hw - 1.6, 0.85); F.spot(hw - 1.6, hd - 0.45, 2, (d) => /이모님/.test(d.label));
     // 좌식 상 (남서, 방석 넷)
@@ -611,21 +789,30 @@ export function toSpec(mapIn) {
   const th = CAT.TB[map.theme] || CAT.THEMES[0];
   const H = num(th.h, 3);
   const W = map.w, D = map.d, hw = W / 2, hd = D / 2;
-  const side = winSide(map);
+  const sides = winSides(map), side = sides[0] || null;
+  const wo = th.window || {}, night = wo.sky === 'night';
   const spec = {
     id: 'custom', label: '내 맵', key: null, name: map.name, sub: th.name || '', outside: true, custom: true, theme: map.theme,
     size: { w: W, d: D, h: H },
     light: th.light || 'indoor', music: th.music || 'office', stepSfx: th.stepSfx || 'step',
     challenges: [],
     map,
+    skyFor: night ? () => 'night' : null, // (회식집: 창밖은 늘 밤거리)
     build(ctx) {
       const { M } = ctx;
       let ro = {};
       try { ro = (th.roomOpts && th.roomOpts(ctx)) || {}; } catch (e) { console.warn('[custom] roomOpts', e); }
-      ctx.room(Object.assign({}, ro, { w: W, d: D, h: H, elevators: false, skip: side ? [side] : [] }));
-      if (side) windowWall(ctx, side, W, D, H, ro.wall || M.wall());
+      ctx.room(Object.assign({}, ro, { w: W, d: D, h: H, elevators: false, skip: sides }));
+      for (const s of sides) windowWall(ctx, s, W, D, H, ro.wall || M.wall(), { label: wo.label || '창밖으로!', awning: night });
+      if (sides.length) {
+        // 바깥 하늘 · 먼 건물 (한 장: 창 벽들 가운데를 보고, 벽이 둘이면 넓게)
+        const C = { north: PI, south: 0, west: -PI / 2, east: PI / 2 };
+        let cx = 0, cz = 0; for (const s of sides) { cx += Math.sin(C[s]); cz += Math.cos(C[s]); }
+        const center = Math.atan2(cx, cz), span = 2.6 + (sides.length - 1) * (PI / 2 + 0.2);
+        try { ctx.sky(night ? 'night' : 'day', { radius: 40, y0: -10, h: 40, center, span }); } catch (e) { /* 하늘이 없어도 논다 */ }
+      }
       // 테마 덧꾸밈 (벽 판 · 들보 · 등 · 연기 후드 — 없어도 논다)
-      if (typeof th.dress === 'function') { try { th.dress(ctx, { w: W, d: D, h: H, map, side }); } catch (e) { console.warn('[custom] dress', e); } }
+      if (typeof th.dress === 'function') { try { th.dress(ctx, { w: W, d: D, h: H, map, side, sides }); } catch (e) { console.warn('[custom] dress', e); } }
       // 물건 (하나가 잘못돼도 나머지는 선다)
       const placed = [];
       for (const it of map.items) {
@@ -636,6 +823,13 @@ export function toSpec(mapIn) {
           const sp = ctx.prop(it.t, it.x, it.z, it.r * PI / 2, o);
           placed.push({ t: it.t, name: def.name, price: (sp && sp.prop && sp.prop.price) || 0, rec: !!(sp && sp.as !== 'decor' && sp.as !== 'sprinkler') });
         } catch (e) { console.warn('[custom] 물건', it.t, e); }
+      }
+      // 광고판 (저장하지 않는 자동 자리: adSlots — 꾸미기 화면 평면도와 같은 계산). 협찬 ailab 은 부서지면 다시 걸린다 (toys.js)
+      for (const a of adSlots(map)) {
+        try {
+          if (a.stand) ctx.adStand(a.x, a.z, a.rotY, { ad: a.ad, w: a.w });
+          else ctx.adBoard(a.x, a.z, a.rotY, { ad: a.ad, w: a.w, y: AD_Y });
+        } catch (e) { console.warn('[custom] 광고판', a.ad, e); }
       }
       // 사람
       for (const p of map.people) {
@@ -655,28 +849,39 @@ export function toSpec(mapIn) {
       // 첫 화면 카메라 대신: 시작 위치 뒤 위에서
       const A = ctx.anchors, sx = map.spawn.x, sz = map.spawn.z, fy = Math.sin(map.spawn.r), fz = Math.cos(map.spawn.r);
       A.titleCam = { pos: ctx.V(sx - fy * 3, 2.4, sz - fz * 3), look: ctx.V(sx + fy * 3, 0.8, sz + fz * 3) };
-      spec.challenges = makeChallenges(map, placed, !!side);
+      spec.challenges = makeChallenges(map, placed, sides.length > 0);
     },
     hooks: null,
   };
   return spec;
 }
-// 창이 있는 벽 (사무실 7층과 같은 짜임: 낮은 벽 + 창턱 + 윗벽 + 창틀 + 깨지는 유리 + 바깥 하늘)
-function windowWall(ctx, side, W, D, H, wallM) {
+// 창이 있는 벽: 낮은 벽(0.42 m) + 창턱 + 큰 유리(칸 1.2~1.6 m, 벽 전체) + 창틀 + 윗벽. 바깥 하늘은 toSpec 이 한 장으로.
+// 북 · 남 벽은 모서리까지 (L + 0.4), 동 · 서 벽은 방 길이만 (ctx.room 의 벽과 같은 짜임 — 두 벽이 만나도 겹치지 않게).
+export const WIN_SILL = 0.42, WIN_Y0 = 0.47;
+export const winTop = (H) => Math.min(H - 0.3, 3.2);
+export const winBays = (L) => Math.max(2, Math.round(L / 1.4));
+function windowWall(ctx, side, W, D, H, wallM, o = {}) {
   const { M } = ctx;
   const along = side === 'north' || side === 'south';
-  const L = along ? W : D, half = L / 2;
+  const L = along ? W : D, half = L / 2, len = along ? L + 0.4 : L, lift = along ? 0 : 0.003;
   const at = side === 'north' ? -D / 2 : side === 'south' ? D / 2 : side === 'west' ? -W / 2 : W / 2;
   const out = side === 'north' || side === 'west' ? -1 : 1;
-  const bx = (len, h, th, a, y, off) => (along ? ctx.box(len, h, th, a.m, a.c, y, at + off * out, a.o) : ctx.box(th, h, len, a.m, at + off * out, y, a.c, a.o));
-  bx(L + 0.4, 0.78, 0.22, { m: wallM, c: 0, o: { collide: true } }, 0, 0.11);
-  bx(L + 0.4, 0.05, 0.3, { m: M.sill(), c: 0, o: {} }, 0.78, 0.05);
-  bx(L + 0.4, 0.45, 0.22, { m: wallM, c: 0, o: {} }, H - 0.45, 0.11);
-  const bays = Math.max(2, Math.round(L / 1.6)), bw = L / bays;
-  for (let i = 0; i <= bays; i++) bx(0.09, H - 0.45 - 0.83, 0.12, { m: M.alu(), c: -half + i * bw, o: { cast: false } }, 0.83, 0.02);
-  ctx.window({ axis: along ? 'z' : 'x', at: at + out * 0.06, side: out, from: -half, to: half, bays, y0: 0.83, y1: H - 0.5, label: '창밖으로!' });
-  const center = { north: PI, south: 0, west: -PI / 2, east: PI / 2 }[side];
-  try { ctx.sky('day', { radius: 40, y0: -10, h: 40, center, span: 2.6 }); } catch (e) { /* 하늘이 없어도 논다 */ }
+  const bx = (len2, h, th, a, y, off) => (along ? ctx.box(len2, h, th, a.m, a.c, y, at + off * out, a.o) : ctx.box(th, h, len2, a.m, at + off * out, y, a.c, a.o));
+  const y0 = WIN_Y0, y1 = winTop(H);
+  bx(len, WIN_SILL, 0.22, { m: wallM, c: 0, o: { collide: true } }, 0, 0.11);
+  bx(len, 0.05, 0.3, { m: M.sill(), c: 0, o: {} }, WIN_SILL + lift, 0.05);
+  bx(len, H - y1, 0.22, { m: wallM, c: 0, o: {} }, y1, 0.11);
+  const bays = winBays(L), bw = L / bays;
+  for (let i = 0; i <= bays; i++) bx(0.08, y1 - y0, 0.12, { m: M.alu(), c: -half + i * bw, o: { cast: false } }, y0, 0.02);
+  bx(len, 0.06, 0.12, { m: M.alu(), c: 0, o: { cast: false } }, y1 - 0.06, 0.02); // (윗 창틀)
+  ctx.window({ axis: along ? 'z' : 'x', at: at + out * 0.06, side: out, from: -half, to: half, bays, y0, y1: y1 - 0.06, label: o.label || '창밖으로!' });
+  if (o.awning) {
+    // 가게 앞: 바깥 차양 + 그 아래 따뜻한 줄 조명 (유리 너머 위쪽에 보인다)
+    const aw = M.std('cu:awning', { color: '#7a1f1c', roughness: 0.8 });
+    const glow = M.std('cu:awningGlow', { color: '#fff0d0', emissive: '#ffb45a', emissiveIntensity: 2.2, roughness: 0.5 });
+    bx(len, 0.08, 0.9, { m: aw, c: 0, o: { cast: false } }, y1 - 0.02, 0.22 + 0.45);
+    bx(len, 0.04, 0.05, { m: glow, c: 0, o: { cast: false } }, y1 - 0.08, 1.05);
+  }
 }
 // 도전과제 6개: 놓인 물건에서 (가장 많은 것 N개 부수기, 가장 비싼 것, 엎기, 창밖, 사람)
 function makeChallenges(map, placed, windows) {
@@ -689,11 +894,11 @@ function makeChallenges(map, placed, windows) {
   const dear = recs.slice().sort((a, b) => b.price - a.price)[0];
   if (common[0] && common[0].n >= 2) { const n = Math.min(common[0].n, Math.max(2, Math.round(common[0].n * 0.6))); add({ text: `${common[0].name} ${n}개 부수기`, kind: 'break', type: common[0].t, n, bonus: 80000 }); }
   if (dear && dear.price > 0) add({ text: `제일 비싼 ${dear.name} 부수기`, kind: 'break', type: dear.t, n: 1, bonus: 100000 });
+  if (windows) add({ text: '창밖으로 3개 던지기', kind: 'out', n: 3, bonus: 70000 }); // (창이 있는 테마면 언제나: 6개 안에 들게 앞쪽에)
   const boss = map.people.some((p) => p.role === 'boss');
   if (boss) add({ text: '보스 기절시키기', kind: 'ko', role: 'boss', bonus: 90000 });
   const flips = recs.filter((p) => DESKY.has(p.t)).length;
   if (flips) add({ text: flips > 1 ? `탁자 ${Math.min(3, flips)}개 엎기` : '탁자 엎기', kind: 'flip', n: Math.min(3, flips), bonus: 60000 });
-  if (windows) add({ text: '창밖으로 3개 던지기', kind: 'out', n: 3, bonus: 70000 });
   if (map.people.length) add({ text: `사람 ${Math.min(3, map.people.length)}명 날려 보내기`, kind: 'knock', n: Math.min(3, map.people.length), bonus: 50000 });
   if (common[1] && common[1].n >= 2) add({ text: `${common[1].name} ${Math.min(common[1].n, 3)}개 날리기`, kind: 'hit', type: common[1].t, n: Math.min(common[1].n, 3), bonus: 50000 });
   if (recs.length >= 3) add({ text: `아무거나 ${Math.min(10, recs.length)}개 부수기`, kind: 'break', n: Math.min(10, recs.length), bonus: 60000 });

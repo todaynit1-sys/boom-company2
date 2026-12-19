@@ -115,6 +115,8 @@ function build() {
   plan.appendChild(R.cv);
   R.hint = el('p', 'ce-hint', '');
   plan.appendChild(R.hint);
+  R.adNote = el('p', 'ce-adnote', '광고판은 자동으로 걸려요');
+  plan.appendChild(R.adNote);
   // 고른 것 도구 (평면도 위에 뜬다)
   R.sel = el('div', 'ce-sel'); R.sel.hidden = true;
   R.selName = el('b', 'ce-sel-n');
@@ -347,8 +349,7 @@ function draw() {
   c.fillStyle = '#d9dde4';
   c.fillRect(x0 - wt, z0 - wt, W * s + wt * 2, wt); c.fillRect(x0 - wt, z0 + D * s, W * s + wt * 2, wt);
   c.fillRect(x0 - wt, z0, wt, D * s); c.fillRect(x0 + W * s, z0, wt, D * s);
-  const ws = CM.winSide(cur);
-  if (ws) {
+  for (const ws of CM.winSides(cur)) {
     c.fillStyle = '#8fd0ee';
     const seg = (ax, az, bw, bh) => c.fillRect(ax, az, bw, bh);
     if (ws === 'north') seg(x0, z0 - wt * 0.75, W * s, wt * 0.5);
@@ -356,6 +357,7 @@ function draw() {
     if (ws === 'west') seg(x0 - wt * 0.75, z0, wt * 0.5, D * s);
     if (ws === 'east') seg(x0 + W * s + wt * 0.25, z0, wt * 0.5, D * s);
   }
+  drawAds(c);
   // 시작 위치 (둘레 1 m 는 비운다)
   const sp = cur.spawn, spx = ox + sp.x * s, spz = oz + sp.z * s;
   c.save();
@@ -377,6 +379,41 @@ function draw() {
       c.restore();
     }
   }
+}
+// 광고판이 걸릴 자리 (옅게 · 지울 수 없음): 벽걸이는 벽 안쪽 띠, 세워 둔 판은 바닥 자리 테두리. 놀 때와 같은 CM.adSlots 계산
+function drawAds(c) {
+  let L = [];
+  try { L = CM.adSlots(cur); } catch (e) { return; }
+  const { s, ox, oz } = view;
+  c.save();
+  c.font = `800 ${Math.max(9, Math.round(s * 0.26))}px sans-serif`; c.textAlign = 'center'; c.textBaseline = 'middle';
+  for (const a of L) {
+    const sp = a.ad === 'ailab';
+    let bx0, bz0, bw, bh;
+    if (a.stand && a.foot) { const f = a.foot; bx0 = f.cx - f.hx; bz0 = f.cz - f.hz; bw = f.hx * 2; bh = f.hz * 2; }
+    else {
+      const half = (a.w + 0.09) / 2, dep = 0.28, ns = a.side === 'north' || a.side === 'south';
+      const n = { north: [0, 1], south: [0, -1], west: [1, 0], east: [-1, 0] }[a.side] || [0, 1];
+      const cx = a.x + n[0] * dep / 2, cz = a.z + n[1] * dep / 2;
+      bx0 = cx - (ns ? half : dep / 2); bz0 = cz - (ns ? dep / 2 : half); bw = ns ? half * 2 : dep; bh = ns ? dep : half * 2;
+    }
+    const px = ox + bx0 * s, pz = oz + bz0 * s, pw = bw * s, ph = bh * s;
+    c.globalAlpha = 0.5;
+    c.fillStyle = sp ? '#3fd18a' : '#ffd23f';
+    c.fillRect(px, pz, pw, ph);
+    c.globalAlpha = 0.85;
+    c.setLineDash([4, 3]); c.lineWidth = 1.5; c.strokeStyle = sp ? '#9df0c4' : '#ffe58a';
+    c.strokeRect(px + 0.5, pz + 0.5, pw - 1, ph - 1);
+    c.setLineDash([]);
+    if (s >= 14) {
+      const lx = px + pw / 2, lz = pz + ph / 2, vert = ph > pw * 1.5;
+      c.save(); c.translate(lx, lz); if (vert) c.rotate(-PI / 2);
+      c.globalAlpha = 0.9; c.fillStyle = '#10121a'; c.fillText('광고', 0, 0.5);
+      c.restore();
+    }
+  }
+  c.restore();
+  if (R.adNote) R.adNote.textContent = L.length ? `광고판 ${L.length}개는 자동으로 걸려요 (옅은 칸 · 지울 수 없어요)` : '';
 }
 function drawItem(c, it) {
   const d = CAT().IB[it.t]; if (!d) return;
@@ -466,7 +503,7 @@ function selBox() {
 }
 function newItem(id, pt) {
   const d = CAT().IB[id];
-  if (d.wall) { const w = CM.snapWall(cur, d, pt.x, pt.z, CM.nearestWall(cur, pt.x, pt.z, CM.winSide(cur))); return { t: id, x: w.x, z: w.z, r: w.r }; }
+  if (d.wall) { const w = CM.snapWall(cur, d, pt.x, pt.z, CM.nearestWall(cur, pt.x, pt.z, CM.winSides(cur))); return { t: id, x: w.x, z: w.z, r: w.r }; }
   const r = lastR[id] || 0, odd = r % 2 === 1, hx = (odd ? d.d : d.w) / 2, hz = (odd ? d.w : d.d) / 2;
   return { t: id, x: clamp(snap(pt.x), -cur.w / 2 + hx, cur.w / 2 - hx), z: clamp(snap(pt.z), -cur.d / 2 + hz, cur.d / 2 - hz), r };
 }
@@ -516,7 +553,7 @@ function onMove(e) {
   const x = pt.x + drag.dx, z = pt.z + drag.dz;
   if (drag.h.kind === 'item') {
     const d = CAT().IB[o.t];
-    if (d.wall) { const w = CM.snapWall(cur, d, x, z, CM.nearestWall(cur, x, z, CM.winSide(cur))); o.x = w.x; o.z = w.z; o.r = w.r; }
+    if (d.wall) { const w = CM.snapWall(cur, d, x, z, CM.nearestWall(cur, x, z, CM.winSides(cur))); o.x = w.x; o.z = w.z; o.r = w.r; }
     else { const odd = o.r % 2 === 1, hx = (odd ? d.d : d.w) / 2, hz = (odd ? d.w : d.d) / 2; o.x = clamp(snap(x), -cur.w / 2 + hx, cur.w / 2 - hx); o.z = clamp(snap(z), -cur.d / 2 + hz, cur.d / 2 - hz); }
     drag.bad = !!CM.itemBlocked(cur, o, o);
   } else if (drag.h.kind === 'person') { o.x = snap(x); o.z = snap(z); drag.bad = !!CM.personBlocked(cur, o, o); }
