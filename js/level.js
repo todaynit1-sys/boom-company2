@@ -53,6 +53,8 @@ export const M = {
   lawn: () => mat('lawn', () => new THREE.MeshStandardMaterial({ color: '#6f9a5a', roughness: 1 })),
   glass: () => mat('glassL', () => new THREE.MeshStandardMaterial({ color: '#cfe6ee', roughness: 0.05, transparent: true, opacity: 0.16, depthWrite: false, side: THREE.DoubleSide })),
   pane: () => mat('pane', () => new THREE.MeshStandardMaterial({ color: '#d8eef6', roughness: 0.04, metalness: 0.1, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide })),
+  // 유리 금: fx.js 유리 조각과 같은 재질 설정 (같은 셰이더 — 새 프로그램 안 생김)
+  crack: () => mat('crack', () => new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false, transparent: true, opacity: 0.85, depthWrite: false })),
   // plain coloured standard material, cached by key
   std: (key, params) => mat('std:' + key, () => new THREE.MeshStandardMaterial(params)),
   // a texture repeated rx × ry (the source texture is cloned once per key)
@@ -262,9 +264,53 @@ function placeProp(F, type, x, z, rotY = 0, o = {}) {
 // axis 'z': the window plane is z = at and runs along x (from..to); axis 'x': plane x = at, runs along z.
 // side = +1/−1: which way is "outside". Panes block bodies until broken; anything past the plane (+0.35)
 // counts as thrown out of the building.
+// 금 간 유리: 거미줄 모양 (가는 띠 삼각형들, 단위 크기 — 반지름 ≈ 0.5, +Z 를 본다). 모든 층이 함께 쓴다 (버리지 않음)
+let CRACK_GEO = null;
+function crackGeo() {
+  if (CRACK_GEO) return CRACK_GEO;
+  let sd = 7;
+  const r = () => { sd = (sd * 16807) % 2147483647; return (sd - 1) / 2147483646; };
+  const pos = [];
+  const seg = (x0, y0, x1, y1, w) => {
+    const dx = x1 - x0, dy = y1 - y0, l = Math.hypot(dx, dy) || 1, nx = -dy / l * w / 2, ny = dx / l * w / 2;
+    pos.push(x0 + nx, y0 + ny, 0, x0 - nx, y0 - ny, 0, x1 + nx * 0.6, y1 + ny * 0.6, 0);
+    pos.push(x0 - nx, y0 - ny, 0, x1 - nx * 0.6, y1 - ny * 0.6, 0, x1 + nx * 0.6, y1 + ny * 0.6, 0);
+    // 뒷면도 (앞면만 그리는 재질 그대로 — 안팎 어디서 봐도 보이게 삼각형을 거꾸로 한 벌 더)
+    for (let k = pos.length - 18, e = pos.length; k < e; k += 9) pos.push(pos[k + 6], pos[k + 7], pos[k + 8], pos[k + 3], pos[k + 4], pos[k + 5], pos[k], pos[k + 1], pos[k + 2]);
+  };
+  const R = 11, rays = [];
+  for (let i = 0; i < R; i++) {
+    const a0 = (i / R) * Math.PI * 2 + (r() - 0.5) * 0.4;
+    const pts = [[0, 0]];
+    let a = a0, d = 0;
+    const len = 0.32 + r() * 0.2;
+    for (let k = 0; k < 3; k++) {
+      d += len / 3 * (0.8 + r() * 0.4); a += (r() - 0.5) * 0.35;
+      pts.push([Math.cos(a) * d, Math.sin(a) * d]);
+    }
+    for (let k = 0; k < pts.length - 1; k++) seg(pts[k][0], pts[k][1], pts[k + 1][0], pts[k + 1][1], 0.012 - k * 0.0025);
+    if (r() < 0.6) { const p = pts[2], b = a + (r() < 0.5 ? 0.6 : -0.6); seg(p[0], p[1], p[0] + Math.cos(b) * 0.1, p[1] + Math.sin(b) * 0.1, 0.006); }
+    rays.push(pts);
+  }
+  // 고리 두 겹 (이웃 줄기를 잇는다)
+  for (const k of [1, 2]) for (let i = 0; i < R; i++) {
+    if (k === 2 && r() < 0.35) continue;
+    const p = rays[i][k], q = rays[(i + 1) % R][k];
+    seg(p[0], p[1], q[0], q[1], 0.007);
+  }
+  // 맞은 자리: 하얗게 바스러진 작은 별
+  for (let i = 0; i < 7; i++) { const a = r() * Math.PI * 2, l = 0.03 + r() * 0.03; seg(0, 0, Math.cos(a) * l, Math.sin(a) * l, 0.02); }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  g.computeVertexNormals(); g.computeBoundingSphere();
+  g.userData.shared = true;
+  CRACK_GEO = g;
+  return g;
+}
+
 function windowRow(F, { axis = 'z', at, side = -1, from, to, bays = 8, y0 = 0.8, y1 = 2.5, label = '창밖으로!', glass = true } = {}) {
   const n = Math.max(1, bays | 0), L = (to - from) / n;
-  const W = { axis, at, side, from, to, y0, y1, bays: [], im: null, label };
+  const W = { axis, at, side, from, to, y0, y1, L, bays: [], im: null, crack: null, label, glass };
   const g = new THREE.BoxGeometry(axis === 'z' ? L - 0.04 : 0.02, y1 - y0, axis === 'z' ? 0.02 : L - 0.04);
   const im = new THREE.InstancedMesh(g, M.pane(), n);
   im.castShadow = false; im.receiveShadow = false; im.renderOrder = 2; im.name = 'windowPanes';
@@ -272,7 +318,7 @@ function windowRow(F, { axis = 'z', at, side = -1, from, to, bays = 8, y0 = 0.8,
   for (let i = 0; i < n; i++) {
     const a = from + (i + 0.5) * L;
     const x = axis === 'z' ? a : at, z = axis === 'z' ? at : a;
-    const bay = { i, a0: from + i * L, a1: from + (i + 1) * L, x, z, intact: true, body: null };
+    const bay = { i, a0: from + i * L, a1: from + (i + 1) * L, x, z, intact: true, body: null, crack: 0 };
     W.bays.push(bay);
     m4.makeTranslation(x, (y0 + y1) / 2, z); im.setMatrixAt(i, m4);
     F.bodies.push({ x, y: (y0 + y1) / 2, z, hx: axis === 'z' ? L / 2 : 0.04, hy: (y1 - y0) / 2, hz: axis === 'z' ? 0.04 : L / 2, rot: 0, ref: bay });
@@ -281,6 +327,14 @@ function windowRow(F, { axis = 'z', at, side = -1, from, to, bays = 8, y0 = 0.8,
   im.visible = glass;
   F.group.add(im); F.disposables.push(g);
   W.im = im;
+  // 금: 칸마다 한 자리 (처음엔 0 크기 · 안 보임 — 금이 가면 toys.js 가 채운다). 그리기 1번 (금이 하나라도 있을 때만)
+  const ck = new THREE.InstancedMesh(crackGeo(), M.crack(), n);
+  ck.castShadow = false; ck.receiveShadow = false; ck.renderOrder = 3; ck.name = 'windowCracks'; ck.frustumCulled = false;
+  const z0 = new THREE.Matrix4().makeScale(0, 0, 0), wc = new THREE.Color('#ffffff');
+  for (let i = 0; i < n; i++) { ck.setMatrixAt(i, z0); ck.setColorAt(i, wc); }
+  ck.visible = false;
+  F.group.add(ck);
+  W.crack = ck;
   F.windows.push(W);
   F.outZones.push({ axis, at, side, from, to, label });
   return W;
@@ -456,6 +510,8 @@ export function disposeFloor(F) {
   F.group.traverse((o) => { if (o.geometry && o.geometry.userData.own) own.add(o.geometry); });
   for (const g of own) g.dispose();
   for (const g of F.disposables) g.dispose();
+  // 유리 · 금 인스턴스 버퍼 (금 기하는 모든 층이 함께 쓰므로 그대로 둔다)
+  for (const W of F.windows) { if (W.im) W.im.dispose(); if (W.crack) W.crack.dispose(); }
   // 층 그룹을 비운다 (자식들의 parent 끊기): 층 밖 어딘가에 남은 참조 하나(예: 이름표 스프라이트 목록)가 parent 를 타고
   // 옛 층 전체(물리 세계 · 물건 · 사람)를 붙잡아, 새 판마다 JS 힙이 ~6 MB 씩 쌓였다
   F.group.clear();

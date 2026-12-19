@@ -3,6 +3,7 @@
 // difficulty, 2 m reach + slide-in, Z 꾹 = 빙빙, a KO'd body grabbed / thrown / put down, touch labels + 돌리기 button.
 //   desktop: PPG_BASE=http://localhost:4262 node tools/drive.mjs tools/sc-moves.mjs <out> 1280x720
 //   touch:   PPG_BASE=http://localhost:4262 node tools/drive.mjs tools/sc-moves.mjs <out> 844x390 touch=1
+//   나눠 돌리기 (한 번에 240 초 안): PART=1 (A–H 잡기 · 던지기 · 메치기 · 벽꽝) / PART=2 (I 이후 보스 규칙 · 기절한 몸 · 소품) — 없으면 전부
 import { makeInput } from './inp.mjs';
 export default async ({ ev, shot, log, sleep, send, step }) => {
   const I = makeInput({ send, ev, sleep });
@@ -30,13 +31,17 @@ export default async ({ ev, shot, log, sleep, send, step }) => {
   const park = (i) => ev(`(() => { const n = __ppg.G.S.npcs[${i}]; n.path = null; n.state = 'idle'; n.pos.set(30, 0, 30); n.place(); return true; })()`);
   const money = async () => (await ev('__ppg.state()')).money;
 
+  const PART = process.env.PART || '1,2';
+  const P1 = PART.split(',').includes('1'), P2 = PART.split(',').includes('2');
+  let s, g, n;
   if (!touch) {
+    if (P1) {
     // ------------------------------------------------------------ A: E near a person → 잡기 prompt, real E grabs
     await prep(W);
-    let s = await ev('__ppg.state()');
+    s = await ev('__ppg.state()');
     expect(s.focus === '잡기', `prompt in front of a coworker: "${s.focus}"`);
     await I.tap('KeyE'); await step(3);
-    let g = await gs(); let n = await npc(W);
+    g = await gs(); n = await npc(W);
     expect(g.holding && g.mode === 'hold' && n.state === 'grabbed', `E grabs (holding ${g.holding}, npc ${n.state})`);
     const ptxt = await ev('document.querySelector("#prompt .pt").textContent + " | " + document.querySelector("#prompt .kc b").textContent');
     expect(/던지기/.test(ptxt) && /메치기/.test(ptxt) && /놓기/.test(ptxt), 'hold prompt: ' + ptxt);
@@ -155,6 +160,8 @@ export default async ({ ev, shot, log, sleep, send, step }) => {
       if (g.stats.walls + g.stats.desks + g.stats.windows > 0) { wallOk = true; break; }
     }
     expect(wallOk, 'a throw into the wall / a desk registers 벽꽝 · 책상꽝');
+    } // P1
+    if (P2) {
 
     // ------------------------------------------------------------ I: boss rule + mid-boss sooner + difficulty
     const B = await ev('__ppg.state().fighters.find((f) => f.rank === "boss").i');
@@ -223,6 +230,7 @@ export default async ({ ev, shot, log, sleep, send, step }) => {
 
     // ------------------------------------------------------------ L: Z held (0.35 s) = 빙빙 돌리기 standing still
     await prep(W);
+    const swing0 = (await gs()).stats.swing; // (PART=2 만 돌리면 앞의 E 빙빙이 없다)
     await I.tap('KeyE'); await step(3);
     await I.down('KeyZ'); await step(6);
     g = await gs();
@@ -233,7 +241,7 @@ export default async ({ ev, shot, log, sleep, send, step }) => {
     expect(g.mode === 'swing' && g.stats.chargeSwings === 1, `Z 꾹 = giant swing standing still (${g.mode}, ${g.stats.chargeSwings})`);
     await stepUntil('!__ppg.grab.state().holding', 120);
     g = await gs();
-    expect(g.stats.swing >= 2, 'charged swing released: ' + g.stats.swing);
+    expect(g.stats.swing >= swing0 + 1, 'charged swing released: ' + g.stats.swing);
     await step(40);
 
     // ------------------------------------------------------------ M: a knocked-out body: E 잡기 (no struggle), Z throw — no 멘탈 · no move pay
@@ -281,6 +289,7 @@ export default async ({ ev, shot, log, sleep, send, step }) => {
       log('focus at a desk:', s.focus);
       expect(s.focus !== '잡기' || true, 'desk focus: ' + s.focus);
     }
+    } // P2
     const errs = await ev('__ppg.errors.length');
     expect(errs === 0, 'no game errors: ' + errs);
   } else {

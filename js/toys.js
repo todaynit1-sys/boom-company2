@@ -10,8 +10,9 @@
 //   alarmBell   E 비상벨 누르기 (or break it) → every sprinkler on the floor rains, puddles, people flee ('alarm')
 //   car         hp thresholds → set(1..4): glass, dents, wheel off, wreck ('carStage' n = stage)
 //   ceoSafe / aquarium / sojuFridge / watertank / balloon / drum / gate / barrierGate: break states + effects
-//   windows     ctx.window() panes break when hit or when something is thrown through; anything past an out-zone
-//               falls away → distant crash + money ('out')
+//   windows     ctx.window() panes crack (punch, slow hit), then shatter (kick, thrown thing, flying person; special /
+//               big blast → a whole row in turn); anything past an out-zone falls away → distant crash + money ('out').
+//               People flung through a broken pane fly out too (main.js flyPersonOut → npc.js state 'out')
 import * as THREE from 'three';
 import { posterPieces, ADS } from './art/ads.js';
 
@@ -778,6 +779,7 @@ export function createToys(api) {
       }
       for (const n of S.npcs) { if (!n.gone && n.pos.distanceTo(c) < 2.8) api.knockNpc(n, V(n.pos.x - c.x, 0, n.pos.z - c.z).normalize(), 1.2, 'blast'); }
       api.alarmAt(c, 12);
+      breakRow(c, 3.4, { small: true }); // (가까운 창도 연달아)
     });
   }
   function safeSpill(rec, c) {
@@ -799,24 +801,115 @@ export function createToys(api) {
   }
 
   // ------------------------------------------------------------- windows + out-throws
-  function breakBay(S, W, bay, quiet = false) {
-    if (!bay.intact) return;
-    bay.intact = false;
-    if (bay.body) { S.phys.world.removeBody(bay.body); bay.body = null; }
-    const m = new THREE.Matrix4().makeScale(0, 0, 0); W.im.setMatrixAt(bay.i, m); W.im.instanceMatrix.needsUpdate = true;
+  // 유리 칸: 약한 충격(주먹 · 느리게 부딪힌 물건) = 금, 금 간 칸에 한 번 더 · 센 충격(발차기 · 던진 물건 · 필살기 · 날아온 사람)
+  // = 와장창. 깨질 때: 조각 수십 개(충격 방향으로 · 안쪽 바닥에도 우수수) + 반짝이 가루, 흔들림 · 짧은 멈칫, 소리 크기 · 높낮이를
+  // 조금씩 다르게, 옆 칸에 금이 번지거나(확률) 금 간 옆 칸이 따라 깨진다. 깨진 칸은 물리 몸을 확실히 뺀다 (물건 · 사람이 지나간다)
+  const _m0 = new THREE.Matrix4().makeScale(0, 0, 0), _m4 = new THREE.Matrix4(), _cq = new THREE.Quaternion(), _cq2 = new THREE.Quaternion();
+  const _cs = V(), _cp = V(), _ZA = V(0, 0, 1), _YA = V(0, 1, 0), _cc = new THREE.Color();
+  const fxK = () => clamp(api.fxScale ? api.fxScale() : 1, 0.3, 1);
+  const calm = () => !!(api.isCalm && api.isCalm());
+  const outN = (W) => (W.axis === 'z' ? V(0, 0, W.side) : V(W.side, 0, 0));
+  const bayMid = (W, bay, out = V()) => out.set(bay.x, (W.y0 + W.y1) / 2, bay.z);
+  // 칸의 물리 몸 빼기: 기억해 둔 몸 + (혹시 남은) 같은 자리 · 같은 크기의 정적 상자까지 — "보이지 않는 유리"가 남지 않게
+  function unbody(S, W, bay) {
+    const w = S.phys.world;
+    if (bay.body) { w.removeBody(bay.body); bay.body = null; }
     const y = (W.y0 + W.y1) / 2;
-    fx.debris(V(bay.x, y, bay.z), [0xcfeefa, 0x9fd6ee, 0xffffff], 10, 2.6, 0.05);
-    if (fx.shards) fx.shards(V(bay.x, y, bay.z), 26, 2.8, null, 0.06);
-    fx.sparks(V(bay.x, y, bay.z), 8, 3);
-    if (!quiet) sfx('breakGlass', { vol: 0.9 });
-    api.addMoney(25000, V(bay.x, y + 0.3, bay.z), false, true);
+    for (let i = w.bodies.length - 1; i >= 0; i--) {
+      const b = w.bodies[i], sh = b.shapes[0];
+      if (b.mass !== 0 || !sh || !sh.halfExtents) continue;
+      if (Math.abs(b.position.x - bay.x) < 1e-3 && Math.abs(b.position.z - bay.z) < 1e-3 && Math.abs(b.position.y - y) < 1e-3) w.removeBody(b);
+    }
+  }
+  function crackBay(S, W, bay, o = {}) {
+    if (!bay.intact) return false;
+    if (bay.crack >= 1) return breakBay(S, W, bay, o);
+    bay.crack = 1;
+    const h = W.y1 - W.y0, s = Math.min(W.L || 1.5, h) * rnd(0.72, 0.92);
+    const ja = rnd(-0.08, 0.08) * (W.L || 1.5), jy = rnd(-0.12, 0.16) * h, off = -W.side * 0.014;
+    if (W.axis === 'z') _cp.set(bay.x + ja, (W.y0 + W.y1) / 2 + jy, W.at + off); else _cp.set(W.at + off, (W.y0 + W.y1) / 2 + jy, bay.z + ja);
+    bay.cx = _cp.x; bay.cy = _cp.y; bay.cz = _cp.z;
+    if (W.crack) {
+      const ry = W.axis === 'z' ? (W.side < 0 ? 0 : PI) : (W.side < 0 ? PI / 2 : -PI / 2);
+      _cq.setFromAxisAngle(_YA, ry); _cq2.setFromAxisAngle(_ZA, rnd(0, 2 * PI)); _cq.multiply(_cq2);
+      _m4.compose(_cp, _cq, _cs.set(s, s, 1));
+      W.crack.setMatrixAt(bay.i, _m4); W.crack.instanceMatrix.needsUpdate = true;
+      W.crack.setColorAt(bay.i, _cc.setRGB(0.92, 0.97, 1)); if (W.crack.instanceColor) W.crack.instanceColor.needsUpdate = true;
+      W.crack.visible = true;
+    }
+    const n = outN(W);
+    fx.shards(_cp, Math.max(2, Math.round(6 * fxK())), 1.1, n.multiplyScalar(-0.6), 0.02, { plane: W, life: 1.4 });
+    fx.sparks(_cp, calm() ? 2 : 5, 2);
+    sfx('hitGlass', { vol: rnd(0.75, 0.95) * (o.vol || 1), pitch: rnd(1.05, 1.35) });
+    if (!o.quiet) G.shake = Math.max(G.shake, calm() ? 0.06 : 0.2);
+    api.alarmAt(V(bay.x, 0, bay.z), 5);
+    return true;
+  }
+  function breakBay(S, W, bay, quiet = false, o = null) {
+    if (quiet && typeof quiet === 'object') { o = quiet; quiet = !!o.quiet; }
+    o = o || {};
+    if (!bay.intact) return false;
+    bay.intact = false;
+    unbody(S, W, bay);
+    W.im.setMatrixAt(bay.i, _m0); W.im.instanceMatrix.needsUpdate = true;
+    if (bay.crack && W.crack) {
+      W.crack.setMatrixAt(bay.i, _m0); W.crack.instanceMatrix.needsUpdate = true;
+      bay.crack = 0;
+      if (!W.bays.some((b) => b.crack)) W.crack.visible = false;
+    }
+    const c = bayMid(W, bay), n = outN(W), k = fxK() * (o.chained ? 0.6 : 1), h = W.y1 - W.y0, L = W.L || 1.5; // (연달아 깨지는 칸은 조각을 줄여 풀이 넘치지 않게)
+    // 조각이 날아가는 쪽: 바깥 + 맞은 방향 (안에서 밖으로 친 게 보통)
+    const dOut = n.clone();
+    if (o.dir) { dOut.x += o.dir.x * 0.6; dOut.z += o.dir.z * 0.6; }
+    if (dOut.x * n.x + dOut.z * n.z < 0.4) dOut.copy(n);
+    dOut.normalize();
+    const box = W.axis === 'z' ? [L * 0.42, h * 0.4, 0.03] : [0.03, h * 0.4, L * 0.42];
+    const inw = n.clone().multiplyScalar(-0.9);
+    if (W.glass !== false) {
+      fx.shards(c, Math.round(30 * k), 2.6, dOut, 0.085, { plane: W, life: 3, box, up: 0.45, spread: 0.6 });      // 바깥으로 와장창
+      fx.shards(c, Math.round(7 * k), 1.7, dOut, 0.17, { plane: W, life: 3, box, up: 0.35, spread: 0.45 });     // 큰 판 조각
+      fx.shards(c, Math.round(20 * k), 1.35, inw, 0.08, { plane: W, life: 4.2, box, up: 0.25, spread: 0.6 }); // 안쪽 바닥으로 우수수
+      fx.shards(c, Math.round(18 * k), 1.9, dOut.clone().multiplyScalar(0.4), 0.02, { plane: W, life: 1.5, box, up: 0.9, spread: 1.3 }); // 반짝이 가루
+    }
+    fx.sparks(c, calm() ? 3 : 8, 3.2, dOut);
+    if (!o.chained && fx.impact) fx.impact(c, o.big ? 1.6 : 1.25, !calm()); // 맞은 자리 번쩍 + 만화 효과선 (연달아 깨지는 칸은 생략)
+    sfx('breakGlass', { vol: (quiet ? 0.55 : 0.95) * rnd(0.85, 1.05) * (o.vol || 1), pitch: rnd(0.86, 1.16) });
+    if (!o.chained) {
+      G.shake = Math.max(G.shake, calm() ? 0.12 : o.big ? 0.7 : 0.45);
+      if (api.hitStop) api.hitStop(o.big ? 'break' : 0.045);
+    } else G.shake = Math.max(G.shake, calm() ? 0.05 : 0.22);
+    api.addMoney(25000, V(bay.x, (W.y0 + W.y1) / 2 + 0.3, bay.z), false, true);
     api.addItem('유리창', 25000);
     api.emit('break', { type: 'window', tag: null });
     api.alarmAt(V(bay.x, 0, bay.z), 8);
+    // 옆 칸으로 번진다: 멀쩡한 칸엔 금이 (반쯤), 금 간 칸은 가끔 따라 와장창 (세 칸까지)
+    const depth = o.depth || 0;
+    if (depth < 3) for (const j of [bay.i - 1, bay.i + 1]) {
+      const nb = W.bays[j]; if (!nb || !nb.intact) continue;
+      if (nb.crack) { if (Math.random() < 0.35) after(rnd(0.08, 0.16), () => { if (G.S === S) breakBay(S, W, nb, { chained: true, depth: depth + 1, dir: o.dir, vol: 0.7 }); }); }
+      else if (Math.random() < 0.45) after(rnd(0.05, 0.12), () => { if (G.S === S) crackBay(S, W, nb, { quiet: true, vol: 0.55 }); });
+    }
+    return true;
   }
   function bayAt(W, x, z) { const a = W.axis === 'z' ? x : z; return W.bays.find((b) => a >= b.a0 && a < b.a1) || null; }
-  // punches / kicks near a window break its pane
-  function punchWindow(range = 1.25) {
+  // 필살기 · 큰 폭발: 가까운 칸부터 한 줄이 연달아 와장창 (거리 R 안)
+  function breakRow(c, R = 6, o = {}) {
+    const S = G.S; if (!S || !S.F.windows.length) return 0;
+    const L = [];
+    for (const W of S.F.windows) for (const b of W.bays) if (b.intact) { const d = Math.hypot(b.x - c.x, b.z - c.z); if (d < R) L.push({ W, b, d }); }
+    L.sort((p, q) => p.d - q.d);
+    L.forEach((e, i) => {
+      const fn = () => {
+        if (G.S !== S || !e.b.intact) return;
+        const dir = V(e.b.x - c.x, 0, e.b.z - c.z); if (dir.lengthSq() > 1e-4) dir.normalize(); else dir.copy(outN(e.W));
+        breakBay(S, e.W, e.b, { chained: i > 0, quiet: i > 2, vol: Math.max(0.45, 1 - i * 0.08), big: i === 0 && !o.small, depth: 3, dir });
+      };
+      if (i === 0 && !o.delay) fn(); else after((o.delay || 0) + i * 0.075, fn);
+    });
+    return L.length;
+  }
+  // 주먹 = 금 (금 간 칸이면 와장창), 발차기 = 한 방에 와장창
+  function punchWindow(range = 1.25, kind = 'punch') {
     const S = G.S; if (!S || !S.F.windows.length) return false;
     const f = fwd();
     for (const W of S.F.windows) {
@@ -824,7 +917,11 @@ export function createToys(api) {
       const facing = (W.axis === 'z' ? f.z : f.x) * W.side;
       if (dist < 0 || dist > range || facing < 0.45) continue;
       const bay = bayAt(W, P.pos.x + f.x * dist, P.pos.z + f.z * dist);
-      if (bay && bay.intact) { breakBay(S, W, bay); return true; }
+      if (bay && bay.intact) {
+        if (kind === 'kick') breakBay(S, W, bay, { dir: f.clone(), big: true });
+        else crackBay(S, W, bay, { dir: f.clone() });
+        return true;
+      }
     }
     return false;
   }
@@ -837,12 +934,15 @@ export function createToys(api) {
         const v = r.body.velocity, p = r.body.position;
         for (const W of F.windows) {
           const vn = (W.axis === 'z' ? v.z : v.x) * W.side;
-          if (vn < 3.2) continue;
+          if (vn < 1.6) continue;
           const d = ((W.axis === 'z' ? p.z : p.x) - W.at) * W.side; // < 0 inside
           if (d < -0.25 - vn * dt * 2 - Math.max(r.hx, r.hz) || d > 0.1) continue;
           if (p.y < W.y0 - 0.1 || p.y > W.y1 + 0.2) continue;
           const bay = bayAt(W, p.x, p.z);
-          if (bay && bay.intact) breakBay(S, W, bay);
+          if (!bay || !bay.intact) continue;
+          // 센 물건은 유리를 깨고 그대로 나간다, 느리거나 아주 가벼운 건 금만 (같은 물건은 잠깐 쉬었다가)
+          if (vn >= 3.2 && r.mass >= 0.2) breakBay(S, W, bay, { dir: _w.set(v.x, 0, v.z).normalize().clone() });
+          else if ((r._glassT || 0) < t) { r._glassT = t + 0.6; crackBay(S, W, bay, { quiet: true }); }
         }
       }
     }
@@ -862,9 +962,12 @@ export function createToys(api) {
     rec.out = true;
     rec.body.collisionResponse = false;
     rec.body.wakeUp();
-    rec.body.velocity.y = Math.min(rec.body.velocity.y, 0.5);
+    // 밖으로 쭉 빠져나가며 떨어지는 게 보이게: 바깥쪽 속도를 조금 더 (아래로는 중력)
+    const v = rec.body.velocity, vn = (Z.axis === 'z' ? v.z : v.x) * Z.side;
+    if (vn < 3) { if (Z.axis === 'z') v.z += (3 - vn) * Z.side; else v.x += (3 - vn) * Z.side; }
+    v.y = Math.min(v.y, 1.2);
     rec.energized = 0;
-    sfx('fallWhistle', { vol: 0.6 });
+    sfx('fallWhistle', { vol: 0.6, pitch: rnd(0.9, 1.1) });
     const name = rec.name, price = rec.price;
     const rest = Math.max(0, price - rec.paid);
     const bonus = Math.max(5000, Math.round(price * 0.3));
@@ -872,7 +975,7 @@ export function createToys(api) {
     // remembered for the street below: it lies on the plaza as a wreck when you walk out (floors/street.js)
     const OW = G.outWrecks || (G.outWrecks = []);
     if (OW.length < 12 && G.floorKind !== 'street') OW.push({ type: rec.type, opts: (rec.sp && rec.sp.opts) || {}, from: G.floorKind });
-    after(1.25, () => {
+    after(1.5, () => {
       if (!G.S) return;
       if (!rec.removed) S.phys.remove(rec);
       sfx('farCrash', { vol: 0.9 });
@@ -900,6 +1003,7 @@ export function createToys(api) {
   function onFloorLeave() {
     if (T.ride) dismount();
     T.sprayT = 0; T.sprayV.set(0, 0, 0);
+    if (fx.clearShards) fx.clearShards(); // (유리 조각은 층 밖 fx 에 있다: 다음 층에 떠 보이지 않게)
   }
   function reset() { T.ride = null; T.spray = 0; T.sprayT = 0; T.flew = false; T.sprayV.set(0, 0, 0); }
   function state() {
@@ -909,12 +1013,13 @@ export function createToys(api) {
       weapon: P.held && WEAPON[P.held.type] ? P.held.type : null, spray: +T.spray.toFixed(2), flying: P.y > 0.4 && T.sprayT > 0,
       alarm: st ? { on: st.alarmT > 0, rain: st.rainT > 0, alarmed: st.alarmed } : null,
       windows: S ? S.F.windows.map((W) => W.bays.filter((b) => !b.intact).length) : [],
+      cracks: S ? S.F.windows.map((W) => W.bays.filter((b) => b.intact && b.crack).length) : [],
     };
   }
 
   return {
     T, candidate, heldText, isWeapon, mount, dismount, updateRide, riding: () => !!T.ride, attack, special, update,
-    afterHit, onDestroy, punchWindow, triggerAlarm, breakBay, onFloorLeave, reset, state, prep, setState,
+    afterHit, onDestroy, punchWindow, triggerAlarm, breakBay, crackBay, breakRow, onFloorLeave, reset, state, prep, setState,
     sprayPush: () => T.sprayV,
   };
 }

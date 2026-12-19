@@ -8,7 +8,8 @@
 // 잡힌 사람은 ~4초 버둥대다 빠져나간다 (중간보스는 더 빨리, 보스도 최소 2초, 어려움은 더 빨리). 보스는 어지러울 때(딱! 막기 뒤)
 // 또는 멘탈이 50% 이하로 떨어졌을 때만 잡힌다. 깨꼬닥한 사람은 버둥대지 않고, 던져도 멘탈 피해 · 기술 보너스 없이 볼링 · 물건 부수기만.
 // 날아간 사람이 벽 · 책상에 박히면 '벽꽝!' · '책상꽝!' 보너스 + 멘탈 한 칸 더,
-// 유리창에 박히면 유리만 깨지고 사람은 안에 남는다 (사람은 절대 건물 밖으로 나가지 않는다 — npc.js 머리말).
+// 유리창 쪽으로 날아가면 유리를 깨고 창밖으로 휘익 (main.js npcOutCheck → npc.js 'out': 하늘에서 반짝 ✨, 몇 초 뒤 어질어질
+// 돌아온다 — 기절로 계산). 보스 · 중간보스도 잡아서 던졌을 때만 나간다. 장면 중 · 대본 인물은 예전처럼 유리만 깨지고 안에 남는다.
 // 만화식 슬랩스틱: 아무도 진짜로 다치지 않는다 (깨꼬닥 → 몇 초 뒤 일어나 비틀비틀 퇴장).
 import * as THREE from 'three';
 import { collideCircle } from './nav.js';
@@ -249,6 +250,7 @@ export function createGrab(D) {
     const n = g.n, S = g.S, ko = g.ko;
     g = null;
     n.group.rotation.x = 0; n.group.rotation.z = 0;
+    n._flungAt = G.rtime; // (잡아서 던진 사람: 보스도 창밖으로 나갈 수 있다 — main.js outOk)
     if (ko) {
       // a knocked-out body: flies limp (no 멘탈 to lose — the fun is the bowling and the broken props)
       const h = 1.6 + power * 3.3, vy = 2.6 + power * 0.6;
@@ -486,7 +488,7 @@ export function createGrab(D) {
             if (G.canDamage) D.addMoney(MOVES.pin.pay, _w.set(b.pos.x, 2.0, b.pos.z), true, true, F.pins >= 2 ? '스트라이크!' : '볼링!');
           }
         }
-        // window panes: the glass goes, the person stays inside (keepIn bounces them back)
+        // window panes: the glass goes — and the person with it (창밖으로, main.js npcOutCheck), or stays inside when they may not leave
         windowCheck(F, S, n);
       }
       F.lp.copy(n.pos); F.lv.copy(n.vel); F.dt = gdt;
@@ -504,9 +506,10 @@ export function createGrab(D) {
       const a = W.axis === 'z' ? n.pos.x : n.pos.z;
       const bay = W.bays.find((b) => a >= b.a0 - 0.2 && a < b.a1 + 0.2 && b.intact);
       if (!bay) continue;
-      T.breakBay(S, W, bay, true);
-      D.sfx('breakGlass', { vol: 0.9 });
+      const out = !!(D.outOk && D.outOk(n));
+      T.breakBay(S, W, bay, { dir: F.dir, big: true });
       stats.windows++; D.count('personWindow');
+      if (out) return; // (사람도 그대로 창밖으로 — npc.js 'air' 의 outCheck 가 바로 다음에 데려간다)
       if (!F.wall) wallSlam(F, S, null, '창문꽝!');
       return;
     }

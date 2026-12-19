@@ -1,7 +1,9 @@
 // 회사 뿌개기 — coworkers: idle/seated loops, scripted walks, panic (shock → flee → cower/leave), and slapstick hits:
 // every hit costs 멘탈 (stamina) and flings them by its strength (stumble → fly → bounce → slide); at 0 they go
 // 깨꼬닥 (KO: stars, spiral eyes, a little soul puff) for ~10–14 s, then sit up groggy and stagger off. Nobody is ever
-// hurt for real, nobody disappears while knocked out (they only leave by walking out afterwards).
+// hurt for real, nobody disappears while knocked out (they only leave by walking out afterwards) — except the comic
+// 창밖으로: flung through a broken window they sail off into the sky, twinkle ✨ and come back a few seconds later
+// at an elevator / door / room edge, dizzy (states 'out' → 'outGone' → 'wake'; counted as a KO).
 import * as THREE from 'three';
 import { makeCharacter } from './art/chars.js';
 import { collideCircle } from './nav.js';
@@ -75,11 +77,13 @@ export class NPC {
   }
   get group() { return this.char.group; }
   // knocked out in any form (lying, flying limp, carried, sitting up groggy)
-  get isKo() { return this.state === 'ko' || this.state === 'carried' || this.state === 'wake' || ((this.state === 'air' || this.state === 'slide') && (this.limp || this.koAfter)); }
+  // (창밖으로 날아간 사람 — 'out' 하늘로 멀어지는 중 · 'outGone' 안 보이게 기다리는 중 — 도 기절로 친다: 몇 초 뒤 돌아온다)
+  get isKo() { return this.state === 'ko' || this.state === 'carried' || this.state === 'wake' || this.state === 'out' || this.state === 'outGone' || ((this.state === 'air' || this.state === 'slide') && (this.limp || this.koAfter)); }
+  get away() { return this.state === 'out' || this.state === 'outGone'; }
   get lying() { return this.state === 'ko' || this.state === 'down' || this.state === 'slide' || this.state === 'carried'; }
   // punches / kicks / thrown things can reach them (KO'd bodies too: they get nudged about)
   // (held in a grab: only the grab itself moves them — see grab.js)
-  get targetable() { return !this.gone && this.state !== 'carried' && this.state !== 'grabbed' && !(this.state === 'air' && this.t < 0.15); }
+  get targetable() { return !this.gone && !this.away && this.state !== 'carried' && this.state !== 'grabbed' && !(this.state === 'air' && this.t < 0.15); }
   place() {
     const g = this.char.group;
     g.position.set(this.pos.x, this.y + (this.seated ? this.sitY : 0), this.pos.z);
@@ -179,7 +183,7 @@ export class NPC {
   // a hit: returns 0 (no effect), 1 (hit), 2 (this hit knocked them out), 3 (a KO'd body nudged / kicked about)
   // kind tunes the reaction: 'shout' covers ears and stumbles, 'spray' slips them off their feet, 'trip' is a fall
   hit(ctx, dir, power = 1, dmg = 1, kind = 'punch') {
-    if (this.gone || this.state === 'carried' || this.state === 'grabbed' || this.role === 'walker') return 0;
+    if (this.gone || this.away || this.state === 'carried' || this.state === 'grabbed' || this.role === 'walker') return 0;
     if (this.state === 'air' && this.t < 0.15) return 0; // already flying from this very blow
     this.char.lookAt(null);
     this.path = null; this.onArrive = null;
@@ -286,6 +290,29 @@ export class NPC {
     this.yaw0 = this.yaw;
     if (!limp) { this.starsOn = false; this.ghostOn = false; }
   }
+  // 창밖으로 날아가기 (main.js flyPersonOut): dir = 바깥쪽 (xz 단위 벡터). 만화처럼 하늘로 멀어지며 작아진다 — 다치는 묘사 없음
+  flyOut(dir, o = {}) {
+    this.standUp(true);
+    this.state = 'out'; this.t = 0;
+    this.path = null; this.onArrive = null; this.char.lookAt(null);
+    const hs = Math.max(6.5, o.speed || 0);
+    this.vel.set(dir.x * hs, Math.max(1.2, o.vy || 0), dir.z * hs);
+    this.y = Math.max(this.y, 0.3);
+    this.outLen = o.len || 1.5; this.outWait = o.wait || rnd(3.5, 5);
+    this.starsOn = false; this.ghostOn = false; this.squashT = 1; this.bounced = false;
+    this.yaw = Math.atan2(-dir.x, -dir.z); this.yaw0 = this.yaw;
+    this.spinX = rnd(7, 10) * (Math.random() < 0.5 ? -1 : 1); this.spinY = rnd(-3, 3);
+    this.char.setAnim('fall'); this.char.setFace(this.koAfter || this.limp ? 'ko' : 'shock');
+  }
+  // 돌아오기: (x, z) 에 보이게 세우고 어질어질 일어나는 중(wake)으로 — 2.8초 뒤 비틀비틀 떠난다 (돌아온 말은 main.js 가)
+  comeBack(ctx, x, z, yaw) {
+    this.pos.set(x, 0, z); this.y = 0; this.yaw = yaw; this.yaw0 = yaw;
+    this.vel.set(0, 0, 0);
+    const g = this.char.group; g.visible = true; g.rotation.set(0, yaw, 0); g.scale.setScalar(this.sc);
+    this.koAfter = true; this.limp = false; this.koFace = false;
+    this.wake(ctx);
+    this.saidWake = true;
+  }
   // E 들기: the KO'd body goes into the player's arms (main parents the group); throwLimp() lets go
   pickUp() {
     if (this.state !== 'ko' && !(this.state === 'slide' && this.koAfter)) return false;
@@ -368,6 +395,8 @@ export class NPC {
       case 'air': {
         this.vel.y -= 14 * dt;
         this.pos.x += this.vel.x * dt; this.pos.z += this.vel.z * dt; this.y += this.vel.y * dt;
+        // 깨진 창(또는 유리를 깨면서)으로 날아가면 창밖으로 (main.js npcOutCheck 가 규칙을 본다: 보스 · 장면 중 · 대본 인물은 안 나감)
+        if (ctx.outCheck && ctx.outCheck(this)) break;
         collideCircle(this.pos, this.r, ctx.lists, this.y);
         if (ctx.keepIn) ctx.keepIn(this.pos, this.r);
         if (this.bounced || this.limp) this.keepBody(ctx);
@@ -440,6 +469,29 @@ export class NPC {
       case 'ready': case 'fight': case 'windup': case 'swing': case 'recover': case 'stun': case 'taunt': {
         if (ctx.fightTick && this.fighter) sp = ctx.fightTick(this, dt, ctx);
         else { this.state = 'idle'; this.t = 0; c.setAnim('idle'); }
+        break;
+      }
+      case 'out': {
+        // 창밖으로: 하늘로 휘익 멀어지며 작아지고 빙글빙글 (벽 · 경계 없음) → 반짝 ✨ 하고 안 보이게 (main.js npcOut 'gone')
+        this.vel.y -= 1.2 * dt;
+        this.pos.x += this.vel.x * dt; this.pos.z += this.vel.z * dt; this.y += this.vel.y * dt;
+        g.rotation.x += this.spinX * dt; this.yaw += this.spinY * dt;
+        const u = Math.min(1, this.t / this.outLen);
+        g.scale.setScalar(this.sc * Math.max(0.08, 1 - u * u * 0.92));
+        if (this.t >= this.outLen) {
+          this.state = 'outGone'; this.t = 0;
+          g.visible = false; this.bubble = null; this.starsOn = false; this.ghostOn = false;
+          g.rotation.set(0, this.yaw, 0); g.scale.setScalar(this.sc);
+          if (ctx.onOut) ctx.onOut(this, 'gone');
+        }
+        break;
+      }
+      case 'outGone': {
+        // 몇 초 뒤 엘리베이터 · 문 · 방 가장자리에서 어질어질 돌아온다 (main.js npcOut 'back' → comeBack)
+        if (this.t >= this.outWait) {
+          this.t = 0; this.outWait = 1;
+          if (ctx.onOut) ctx.onOut(this, 'back'); else this.comeBack(ctx, this.home.x, this.home.z, this.homeYaw);
+        }
         break;
       }
       case 'carried': break;
@@ -527,6 +579,7 @@ export class NPC {
   }
   // scripted reset (story scenes): fresh 멘탈, no KO leftovers
   resetKo() {
+    if (this.away) { this.state = 'idle'; this.t = 0; this.pos.copy(this.home); this.y = 0; this.yaw = this.homeYaw; this.char.group.visible = true; this.char.group.rotation.set(0, this.yaw, 0); }
     this.mental = this.mentalMax; this.koLen = 0; this.koT = 0; this.koAfter = false; this.limp = false; this.trip_ = false; this.beaten = false;
     this.starsOn = false; this.ghostOn = false; this.bumpK = 0; this.squashT = 1; this.faceT = 0;
     this.char.setBump(0); this.char.setTieFlop(0); this.char.setGlasses(true);

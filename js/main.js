@@ -1720,7 +1720,7 @@ function resolveHit(kind) {
   if (!G.canDamage || !G.S) return;
   const tg = pickTarget(kind === 'kick' ? 2.0 : 1.85);
   // a window right in front of you (and nothing closer) shatters
-  if (!tg || (tg.kind === 'rec' && Math.hypot(tg.t.body.position.x - P.pos.x, tg.t.body.position.z - P.pos.z) > 1.3)) { if (toys.punchWindow(1.25)) return; }
+  if (!tg || (tg.kind === 'rec' && Math.hypot(tg.t.body.position.x - P.pos.x, tg.t.body.position.z - P.pos.z) > 1.3)) { if (toys.punchWindow(1.25, kind)) return; }
   if (!tg) return;
   const power = kind === 'kick' ? 2.3 : 1.25;
   if (tg.kind === 'npc') {
@@ -1859,16 +1859,8 @@ function npcKo(n, phase) {
   if (phase === 'land') {
     fx.koStars(n);
     if (n.vip) n.char.setTieFlop(1);
-    const first = n.koCount === 1, full = koPayOf(n), amt = first ? full : Math.round(full / 4000) * 1000;
-    if (G.canDamage && amt > 0) {
-      n.anchors();
-      addMoney(amt, _hp.set(n.head.x, n.head.y + 0.6, n.head.z), false, true, koLabel(n));
-      addItem(koBillLine(n), amt, true);
-      bumpCombo();
-    }
-    count('koAll');
-    if (first) { count('ko'); emit('ko', { type: n.role }); }
-    if (first) bossBeaten(n);
+    n.anchors();
+    koCredit(n, _hp.set(n.head.x, n.head.y + 0.6, n.head.z));
     LN.say(n, n.vip ? 'vipKo' : 'ko', n.vip ? 3.6 : 2.8, G.rtime);
     if (n.vip) { n.char.setFace('ko'); bigMoment('crash', 4); }
     // witnesses gasp (한 명은 가끔 한마디: "기절했다!")
@@ -1888,6 +1880,19 @@ function npcKo(n, phase) {
   else if (phase === 'keep') { if (n.starsOn) fx.koStars(n); if (n.ghostOn) fx.ghost(n); }
   else if (phase === 'trip') count('trip');
 }
+// 기절 한 번을 셈한다 (치료비 · 위자료 · 청구서 줄 · 'ko' 도전과제 · 보스 격파): 바닥에 쓰러질 때(npcKo 'land')와
+// 창밖으로 날아가 반짝 사라질 때(npcOut 'gone') 같은 길. 같은 사람의 두 번째부터는 1/4
+function koCredit(n, pos) {
+  const first = n.koCount === 1, full = koPayOf(n), amt = first ? full : Math.round(full / 4000) * 1000;
+  if (G.canDamage && amt > 0) {
+    addMoney(amt, pos, false, true, koLabel(n));
+    addItem(koBillLine(n), amt, true);
+    bumpCombo();
+  }
+  count('koAll');
+  if (first) { count('ko'); emit('ko', { type: n.role }); }
+  if (first) bossBeaten(n);
+}
 // 보스 · 중간보스를 처음 쓰러뜨림 (보스전 · 레벨): 격파 보너스 + 보스전 목표 칸
 function bossBeaten(n) {
   const rank = n.fighter && n.fighter.rank;
@@ -1904,6 +1909,7 @@ function bossBeaten(n) {
 const pickOne = (a) => a[(Math.random() * a.length) | 0];
 function npcGround(x, z) { const F = G.S && G.S.F; return F && F.grounds.length ? groundAt(F, x, z) : 0; }
 // people (flying, sliding, thrown) never leave the floor: room bounds + out-zones (windows / roof edges)
+// (창밖으로 날아가는 사람은 npc.js 'air' 에서 npcOutCheck 가 이보다 먼저 데려간다)
 function keepNpcIn(pos, r) {
   const F = G.S && G.S.F; if (!F) return;
   const b = F.bounds, m = r + 0.05;
@@ -1914,6 +1920,113 @@ function keepNpcIn(pos, r) {
     if (a < Z.from - 0.3 || a > Z.to + 0.3) continue;
     const c = Z.axis === 'z' ? pos.z : pos.x, d = (c - Z.at) * Z.side;
     if (d > -m && d < 3) { const v = Z.at - Z.side * m; if (Z.axis === 'z') pos.z = v; else pos.x = v; }
+  }
+}
+// ---- 창밖으로 (사람): 던지기 · 발차기 · 필살기로 날아간 사람이 깨진 창으로 (또는 유리를 깨면서) 건물 밖으로 휘익 →
+// "으아아~" → 하늘로 멀어지며 작아짐 → 반짝 ✨ (기절로 계산: 치료비 · 'ko' · 보스 격파 + 창밖 보너스) → 몇 초 뒤 엘리베이터 · 문 ·
+// 방 가장자리에서 어질어질 돌아와 "…살았다". 안 나가는 사람: 장면 중(G.busy) · 난동 아닐 때 · 대본 인물(state 'script') · 길 가는
+// 사람. 보스 · 중간보스 · 임원급(vip)은 잡기로 던졌을 때만 (grab.js 잡기 규칙: 어지러울 때 · 멘탈 절반 이하). 플레이어는 안 나간다 (keepIn)
+const OUT_PAY = { worker: 30000, big: 60000 };
+function outOk(n) {
+  if (!n || n.gone || !G.S || !G.canDamage || G.busy || G.mode === 'title') return false;
+  if (n.role === 'walker' || n.state === 'script' || n.spec.noOut) return false;
+  if (n.limp || n.koLen > 0) return false; // 이미 기절한 몸(축 늘어진 채 던진 것)은 안에 남는다 — 깨어 있는 사람만 창밖으로
+  const big = (n.fighter && (n.fighter.rank === 'boss' || n.fighter.rank === 'mid')) || n.vip;
+  if (big && !(n._flungAt != null && G.rtime - n._flungAt < 2.5)) return false;
+  return true;
+}
+// npc.js 'air' 이동 직후 (벽 · keepIn 보다 먼저): 창 쪽으로 날아가 창면에 닿으면 → 깨진 칸이면 나가고, 멀쩡한 칸은 세게 부딪혔을 때만
+// 깨고 나간다 (약하면 원래대로 튕겨 나온다). 나가면 true
+function npcOutCheck(n) {
+  const F = G.S && G.S.F;
+  if (!F || !F.windows.length || !outOk(n)) return false;
+  for (const W of F.windows) {
+    const vn = (W.axis === 'z' ? n.vel.z : n.vel.x) * W.side;
+    if (vn < 2.2) continue;
+    const d = ((W.axis === 'z' ? n.pos.z : n.pos.x) - W.at) * W.side;
+    if (d < -(n.r + 0.3) || d > 0.8) continue;
+    if (n.y < W.y0 - 0.85 || n.y > W.y1 - 0.2) continue;
+    const a = W.axis === 'z' ? n.pos.x : n.pos.z;
+    let bay = null;
+    for (const b of W.bays) if (a >= b.a0 - 0.12 && a < b.a1 + 0.12 && (!bay || (bay.intact && !b.intact))) bay = b; // (깨진 칸 먼저)
+    if (!bay) continue;
+    if (bay.intact) {
+      const hs = Math.hypot(n.vel.x, n.vel.z);
+      if (hs < 3.4) return false;
+      toys.breakBay(G.S, W, bay, { dir: V(n.vel.x / hs, 0, n.vel.z / hs), big: true });
+      count('personWindow');
+    }
+    flyPersonOut(n, W, bay);
+    return true;
+  }
+  return false;
+}
+function personName(n) {
+  if (n.fighter && (n.fighter.rank === 'boss' || n.fighter.rank === 'mid')) return fight.nameOf(n) || '';
+  if (n.spec.label) return n.spec.label;
+  const sch = LN.themeGroup(n) === 'school';
+  if (n.vip) return sch ? '교감 선생님' : n.spec.name === 'ceo' ? '사장님' : '부장님';
+  return '';
+}
+function flyPersonOut(n, W, bay) {
+  const S = G.S, nrm = W.axis === 'z' ? V(0, 0, W.side) : V(W.side, 0, 0);
+  const hs = Math.hypot(n.vel.x, n.vel.z) || 1;
+  const dir = V(n.vel.x / hs * 0.45 + nrm.x, 0, n.vel.z / hs * 0.45 + nrm.z).normalize();
+  // 창틀이 아니라 뚫린 칸 한가운데로 지나가게
+  const k = W.axis === 'z' ? 'x' : 'z', m = Math.min(0.3, (bay.a1 - bay.a0) * 0.3);
+  n.pos[k] = clamp(n.pos[k], bay.a0 + m, bay.a1 - m);
+  // (안에서 창 너머로 보이게: 위로는 조금만, 멀리 멀리 — 작아지며 창틀 안쪽 하늘에서 반짝)
+  n.flyOut(dir, { speed: Math.max(8, hs * 1.2), vy: 1.6 + rnd(0, 0.8), len: 1.5, wait: rnd(3.5, 5) });
+  n._outAt = V(bay.x, (W.y0 + W.y1) / 2 + 0.5, bay.z);
+  LN.say(n, 'outFly', 1.9, G.rtime);
+  sfx('fallWhistle', { vol: 0.9, pitch: rnd(0.75, 0.9) }); sfx('throwBig', { vol: 0.6 });
+  hitStop('crash'); shake(0.65); fovPunch(5); vibrate(70);
+  slowMo(isCalm() ? 0.05 : 0.3, 0.45);
+  const nm = personName(n);
+  ui.banner('창밖으로!', (nm ? nm + ' ' : '') + '멀리멀리 날아간다~', 1500);
+  count('personOutFly');
+  bystanderLine(n._outAt, 'witnessOut', 10, 0.9, 2.5, n);
+  alarmAt(n.pos, 10);
+}
+// 돌아올 자리: 엘리베이터 문간 · 출입문 · 방 가장자리 (플레이어 바로 앞은 피한다)
+function outReturnSpot(S) {
+  const F = S.F, A = F.anchors, C = [];
+  for (const ev of F.elevators) C.push({ x: ev.front.x + ev.fwd.x * 0.45, z: ev.front.z + ev.fwd.z * 0.45, yaw: Math.atan2(ev.fwd.x, ev.fwd.z), ev, w: 3 });
+  if (A.door) { const d = A.doorDir || V(0, 0, 1); C.push({ x: A.door.x - d.x * 0.6, z: A.door.z - d.z * 0.6, yaw: Math.atan2(-d.x, -d.z), w: 3 }); }
+  for (const h of A.hide || []) C.push({ x: h.x, z: h.z, yaw: Math.atan2(-h.x, -h.z), w: 1 });
+  if (!C.length) { const sp = A.spawn || V(); C.push({ x: sp.x, z: sp.z, yaw: 0, w: 1 }); }
+  const ok = C.filter((c) => Math.hypot(c.x - P.pos.x, c.z - P.pos.z) > 2.2);
+  const L = ok.length ? ok : C;
+  let tot = 0; for (const c of L) tot += c.w;
+  let r = Math.random() * tot;
+  for (const c of L) { r -= c.w; if (r <= 0) return c; }
+  return L[0];
+}
+// npc.js 'out' 끝(하늘 저편 반짝) = 'gone', 몇 초 뒤 = 'back'
+function npcOut(n, phase) {
+  const S = G.S; if (!S) return;
+  if (phase === 'gone') {
+    const at = n._outAt || V(n.pos.x, 2, n.pos.z);
+    fx.twinkle(_c.set(n.pos.x, n.y + 0.9 * n.sc, n.pos.z), 1.7, isCalm());
+    sfx('twinkle', { vol: 0.85 });
+    // 기절로 센다 (이미 기절해 늘어진 채 던져진 몸은 기절 돈 없이 — 창밖 보너스만)
+    if (!n.koLen) { n.koCount++; n.koLen = 1; koCredit(n, V(at.x, at.y + 0.35, at.z)); }
+    const pay = n.vip || (n.fighter && n.fighter.rank !== 'angry') ? OUT_PAY.big : OUT_PAY.worker;
+    if (G.canDamage) { addMoney(pay, at, false, true, '창밖으로!'); addItem('창밖으로 날려 보낸 사람', pay, true); bumpCombo(); }
+    count('personOut'); emit('outPerson', { type: n.role });
+    return;
+  }
+  if (phase === 'back') {
+    if (G.busy) return; // (장면 중: 1초 뒤 다시)
+    const c = outReturnSpot(S);
+    n.comeBack(npcCtx(), c.x, c.z, c.yaw);
+    keepNpcIn(n.pos, n.r);
+    n.place();
+    if (c.ev && !G.arrive) { c.ev.hold = Math.max(c.ev.hold || 0, 2.2); sfx('ding', { vol: 0.5 }); }
+    n.starsOn = true; n.starSize = n.sc * 0.75; fx.koStars(n);
+    after(5, () => { if (!n.gone && !n.isKo && n.state !== 'dizzy' && n.state !== 'stun') n.starsOn = false; });
+    LN.say(n, 'outBack', 2.6, G.rtime);
+    count('outBack');
   }
 }
 // flying people knock over whoever is in the way (each takes a 멘탈 hit; the flyer slows down)
@@ -2082,8 +2195,8 @@ function special() {
       const k = 1 - d / 6.5;
       hitRec(r, r.type === 'car' ? 3 : 1, dir, 2.2 + k * 3.2, { shake: false, vol: 0.35 });
     }
-    // windows within reach shatter too
-    for (const W of S.F.windows) for (const b of W.bays) if (b.intact && Math.hypot(b.x - c.x, b.z - c.z) < 4.5) toys.breakBay(S, W, b, true);
+    // windows within reach shatter too — the nearest first, then the row in turn
+    toys.breakRow(c, 6);
     for (const n of S.npcs) {
       if (n.gone || n.state === 'carried') continue;
       const d = n.pos.distanceTo(c);
@@ -2367,7 +2480,7 @@ function routeTo(dest) {
 let _ctx = null;
 const _head = V();
 function npcCtx() {
-  if (!_ctx) _ctx = { sfx, pickExit, pickHide, keepIn: keepNpcIn, groundAt: npcGround, onLand: npcLand, onKo: npcKo, fightOn: () => fight.on(), fightTick: (n, dt, c) => fight.npcTick(n, dt, c), onFight: (n, ev) => fight.onFight(n, ev) };
+  if (!_ctx) _ctx = { sfx, pickExit, pickHide, keepIn: keepNpcIn, groundAt: npcGround, onLand: npcLand, onKo: npcKo, outCheck: npcOutCheck, onOut: npcOut, fightOn: () => fight.on(), fightTick: (n, dt, c) => fight.npcTick(n, dt, c), onFight: (n, ev) => fight.onFight(n, ev) };
   const S = G.S;
   _ctx.nav = S ? S.nav : null;
   _ctx.lists = S ? S.lists : [];
@@ -2459,7 +2572,7 @@ function updatePlayer(dt) {
   // collisions: static + heavy props + people
   collideCircle(P.pos, P.r, S.lists, P.y);
   for (const n of S.npcs) {
-    if (n.gone || n.state === 'air' || n.state === 'carried' || n.state === 'grabbed') continue;
+    if (n.gone || n.away || n.state === 'air' || n.state === 'carried' || n.state === 'grabbed') continue;
     const dx = P.pos.x - n.pos.x, dz = P.pos.z - n.pos.z, d = Math.hypot(dx, dz), m = P.r + n.r;
     if (d >= m || d <= 1e-4) continue;
     // someone lying on the floor gets shoved along (feet end) instead of blocking you
@@ -3122,7 +3235,9 @@ function botToys(B, dt) {
 
 // ================================================================ toys + the API floor modules see (hooks / scene `call`)
 toys = createToys({
-  G, P, fx, sfx, after, ui, TOUCH, report, vibrate,
+  G, P, fx, sfx, after, ui, TOUCH, report, vibrate, isCalm, hitStop,
+  // 유리 조각 · 가루 개수 배수: 낮은 화질 단계 · 폰은 줄인다
+  fxScale: () => (gfx.level >= 4 ? 0.45 : gfx.level >= 3 ? 0.7 : 1) * (TOUCH ? 0.75 : 1),
   hitRec, destroyRec, addMoney, addItem, emit, alarmAt, npcCtx, syncRec, pickTarget,
   upright: recUpright,
   // toys hitting people (kind: ram / weapon / shout / blast / spray …, see PERSON_HIT) → true when it landed
@@ -3163,7 +3278,7 @@ fight = createFight({
 });
 grab = createGrab({
   G, P, fx, sfx, ui, TOUCH, fight, toys, report, vibrate, isCalm, shake, hitStop, camKick, fovPunch, slowMo, bumpCombo, count, emit,
-  hitPerson, hitRec, addMoney, addItem, npcCtx, keepNpcIn, alarmAt, placePlayer, isMoving, flippable,
+  hitPerson, hitRec, addMoney, addItem, npcCtx, keepNpcIn, alarmAt, placePlayer, isMoving, flippable, outOk: (n) => outOk(n),
   attackHeld: () => IN.attack || !!(_bot && _bot.on && _bot.attack), // Z / 클릭 / 때리기 버튼 still down (Z 꾹 = 빙빙)
 });
 // 말풍선 틀 {boss} {mid} {me} {map}: 이 층에 그 사람이 없으면 null (그 틀을 쓴 줄은 안 나온다)

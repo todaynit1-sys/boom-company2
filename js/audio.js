@@ -494,6 +494,12 @@ const SFX = {
       bell(c, o, t + 0.3, 2093 * p, { d: 1.0, v: 0.1, ratios: [1, 2, 3], amps: [1, 0.3, 0.1] }),
       spray(c, o, t + 0.32, 10, 0.5, 0.8, (d, tt, k) => tone(c, d, tt, { f: rand(3000, 6000) * p, a: 0.001, d: 0.08, v: 0.06 * k })));
   },
+  // ✨ 창밖으로 날아간 사람이 하늘 저편에서 반짝: 높은 종소리 세 개가 또르르 (말소리 없음)
+  twinkle: (c, o, t, p) => M(
+    bell(c, o, t, 1568 * p, { d: 0.45, v: 0.16, ratios: [1, 2.01, 3.02], amps: [1, 0.3, 0.12] }),
+    bell(c, o, t + 0.07, 2093 * p, { d: 0.45, v: 0.15, ratios: [1, 2.01, 3.02], amps: [1, 0.3, 0.12] }),
+    bell(c, o, t + 0.14, 2637 * p, { d: 0.7, v: 0.16, ratios: [1, 2.01, 3.02], amps: [1, 0.3, 0.12] }),
+    noise(c, o, t, { hp: 7000, a: 0.002, d: 0.35, v: 0.06 })),
   ding: (c, o, t, p) => bell(c, o, t, 1319 * p, { d: 1.7, v: 0.3, ratios: [1, 2, 3.01, 4.2], amps: [1, 0.25, 0.12, 0.05] }),
   doorOpen: (c, o, t, p) => M(
     noise(c, o, t, { hp: 3000, d: 0.02, v: 0.2 }),
@@ -801,7 +807,7 @@ const LEVEL = {
 };
 
 // sounds whose pitch must not be randomly jittered (musical / UI)
-const TUNED = new Set(['coin', 'comboUp', 'bigMoney', 'bonus', 'ding', 'check', 'ui', 'uiBack', 'fanfare', 'newRecord', 'specialReady', 'printerBeep', 'register', 'alarm', 'clockTick', 'tickLast', 'whistle']);
+const TUNED = new Set(['twinkle', 'coin', 'comboUp', 'bigMoney', 'bonus', 'ding', 'check', 'ui', 'uiBack', 'fanfare', 'newRecord', 'specialReady', 'printerBeep', 'register', 'alarm', 'clockTick', 'tickLast', 'whistle']);
 
 // sidechain-style music duck per sfx: [dB, hold s, offset s] (scaled by vol); special is two-stage (riser, then boom)
 const DUCK = {

@@ -34,12 +34,12 @@ export function createFx(scene) {
   let sIdx = 0;
 
   // ---------------- glass shards: thin spinning plates whose brightness flickers with their spin (glints; >1 → bloom)
-  const HN = 140;
+  const HN = 360; // (창 한 줄이 연달아 깨져도: 칸마다 ≈ 50 조각 · 가루)
   const hGeo = new THREE.TetrahedronGeometry(1, 0); hGeo.scale(1, 0.12, 0.7);
   const hMesh = new THREE.InstancedMesh(hGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false, transparent: true, opacity: 0.85, depthWrite: false }), HN);
   hMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); hMesh.frustumCulled = false; hMesh.castShadow = false;
   const H = [];
-  for (let i = 0; i < HN; i++) { H.push({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: 0.05, life: 0, ph: 0, rest: false }); hMesh.setMatrixAt(i, _m); hMesh.setColorAt(i, _c.set('#cfeefa')); }
+  for (let i = 0; i < HN; i++) { H.push({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: 0.05, life: 0, max: 2.4, ph: 0, rest: false, pl: null }); hMesh.setMatrixAt(i, _m); hMesh.setColorAt(i, _c.set('#cfeefa')); }
   root.add(hMesh);
   let hIdx = 0;
 
@@ -74,6 +74,15 @@ export function createFx(scene) {
     IMP.push({ sp, lines, life: 0, max: 0.1, s: 1, on: false });
   }
   let iFlash = 0, iLines = 4;
+  // 반짝 (창밖으로 날아간 사람이 하늘 저편에서 별이 될 때 ✨): 하얀 별 스프라이트 3개를 돌려 쓴다 (번쩍이와 같은 재질 설정)
+  const TW = [];
+  for (let i = 0; i < 3; i++) {
+    const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: flashTex, transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending, toneMapped: false }));
+    sp.visible = false; sp.renderOrder = 50; sp.frustumCulled = false;
+    root.add(sp);
+    TW.push({ sp, life: 0, max: 0.8, s: 1, on: false });
+  }
+  let iTw = 0;
 
   // ---------------- papers
   // one sheet prop is taken apart into instanced parts (sheet + printed side): 2 draw calls for all 72 sheets
@@ -202,13 +211,18 @@ export function createFx(scene) {
       }
     },
     // glass: glinting shards
-    shards(pos, n = 12, power = 2.6, dir = null, size = 0.05) {
+    // o (선택): { life: 머무는 시간(초), plane: { axis, at, side } — 이 면 바깥(건물 밖)으로 나간 조각은 바닥 없이 떨어진다,
+    //            up · spread: 위 · 옆으로 튀는 정도 배수, box: [반폭 x, 반높이 y, 반폭 z] 처음 흩어 놓는 범위 }
+    shards(pos, n = 12, power = 2.6, dir = null, size = 0.05, o = null) {
+      const up = o && o.up != null ? o.up : 1, spread = o && o.spread != null ? o.spread : 1, bx = o && o.box;
       for (let k = 0; k < n; k++) {
         const h = H[hIdx]; hIdx = (hIdx + 1) % HN;
         h.on = true; h.rest = false; h.life = 0; h.ph = rnd(0, 6);
-        h.p.set(pos.x + rnd(-0.12, 0.12), pos.y + rnd(-0.1, 0.2), pos.z + rnd(-0.12, 0.12));
-        h.v.set(rnd(-1, 1) * power, rnd(0.6, 1.5) * power, rnd(-1, 1) * power);
-        if (dir) { h.v.x += dir.x * power * 0.8; h.v.z += dir.z * power * 0.8; }
+        h.max = o && o.life ? o.life * rnd(0.8, 1.2) : 2.4; h.pl = (o && o.plane) || null;
+        if (bx) h.p.set(pos.x + rnd(-bx[0], bx[0]), pos.y + rnd(-bx[1], bx[1]), pos.z + rnd(-bx[2], bx[2]));
+        else h.p.set(pos.x + rnd(-0.12, 0.12), pos.y + rnd(-0.1, 0.2), pos.z + rnd(-0.12, 0.12));
+        h.v.set(rnd(-1, 1) * power * spread, rnd(0.6, 1.5) * power * up, rnd(-1, 1) * power * spread);
+        if (dir) { h.v.x += dir.x * power * 0.8; h.v.y += (dir.y || 0) * power * 0.8; h.v.z += dir.z * power * 0.8; }
         h.q.setFromEuler(_e.set(rnd(0, 6), rnd(0, 6), rnd(0, 6)));
         h.w.set(rnd(-16, 16), rnd(-16, 16), rnd(-16, 16));
         h.s = size * rnd(0.6, 1.5);
@@ -224,6 +238,19 @@ export function createFx(scene) {
       const l = IMP[iLines]; iLines = iLines + 1 >= IMP.length ? 4 : iLines + 1;
       l.on = true; l.life = 0; l.max = 0.17; l.s = 0.75 * size; l.sp.visible = true; l.sp.position.copy(pos);
       l.sp.material.rotation = rnd(0, Math.PI * 2); l.sp.scale.setScalar(l.s * 0.5); l.sp.material.opacity = 1;
+    },
+    // ✨ 반짝: 별이 커졌다 줄며 한 바퀴 (calm: 작고 짧게)
+    twinkle(pos, size = 1, calm = false) {
+      const T = TW[iTw]; iTw = (iTw + 1) % TW.length;
+      T.on = true; T.life = 0; T.max = calm ? 0.45 : 0.8; T.s = size * (calm ? 0.6 : 1);
+      T.sp.visible = true; T.sp.position.copy(pos); T.sp.scale.setScalar(0.01); T.sp.material.opacity = 1;
+      return T;
+    },
+    // 유리 조각만 치우기 (층을 떠날 때: fx 는 층 밖에 있어 다른 층에 조각이 떠 보이지 않게)
+    clearShards() {
+      for (let i = 0; i < HN; i++) { H[i].on = false; hMesh.setMatrixAt(i, _m0); }
+      hMesh.instanceMatrix.needsUpdate = true; hMesh.visible = false; hMesh.userData.was = false;
+      for (const T of TW) { T.on = false; T.sp.visible = false; }
     },
     // a heavy thing hits the floor: a ring of dust rolling outward along the floor
     dustRing(pos, radius = 0.6, n = 10) {
@@ -287,6 +314,7 @@ export function createFx(scene) {
       for (const x of PF) if (x.on) f++;
       for (const x of papers) if (x.on && !x.landed) p++;
       for (const x of IMP) if (x.on) i++;
+      for (const x of TW) if (x.on) i++;
       return { debris: d, sparks: s, shards: h, puffs: f, papers: p, impacts: i, caps: { debris: DN, sparks: SN, shards: HN, puffs: FN, papers: PN } };
     },
     drop(pos, vel) {
@@ -319,6 +347,7 @@ export function createFx(scene) {
       for (let i = 0; i < HN; i++) hMesh.setMatrixAt(i, _m);
       hMesh.instanceMatrix.needsUpdate = true; hMesh.visible = false;
       for (const I of IMP) { I.on = false; I.sp.visible = false; }
+      for (const T of TW) { T.on = false; T.sp.visible = false; }
       for (let i = 0; i < FN; i++) fMesh.setMatrixAt(i, _m);
       for (let i = 0; i < WN; i++) wMesh.setMatrixAt(i, _m);
       dMesh.instanceMatrix.needsUpdate = true; sMesh.instanceMatrix.needsUpdate = true; fMesh.instanceMatrix.needsUpdate = true; wMesh.instanceMatrix.needsUpdate = true;
@@ -342,6 +371,16 @@ export function createFx(scene) {
         if (I.lines) { I.sp.scale.setScalar(I.s * (0.5 + 0.9 * (1 - Math.pow(1 - k, 2)))); I.sp.material.opacity = k < 0.5 ? 1 : 1 - (k - 0.5) * 2; }
         else { I.sp.scale.setScalar(I.s * (1 + k * 0.4)); I.sp.material.opacity = 1 - k * k; }
       }
+      for (const T of TW) {
+        if (!T.on) continue;
+        T.life += rdt;
+        const k = T.life / T.max;
+        if (k >= 1) { T.on = false; T.sp.visible = false; continue; }
+        const pop = k < 0.25 ? k / 0.25 : 1 - (k - 0.25) / 0.75;
+        T.sp.scale.setScalar(T.s * (0.15 + 1.1 * pop));
+        T.sp.material.rotation = k * Math.PI;
+        T.sp.material.opacity = Math.min(1, pop * 1.4);
+      }
       // glass shards
       let anyH = false, colH = false;
       for (let i = 0; i < HN; i++) {
@@ -349,17 +388,18 @@ export function createFx(scene) {
         if (!h.on) continue;
         anyH = true;
         h.life += dt;
-        if (h.life > 2.4) { h.on = false; _m.makeScale(0, 0, 0); hMesh.setMatrixAt(i, _m); continue; }
+        if (h.life > h.max) { h.on = false; _m.makeScale(0, 0, 0); hMesh.setMatrixAt(i, _m); continue; }
         if (!h.rest) {
           h.v.y -= 13 * dt; h.p.addScaledVector(h.v, dt);
-          if (h.p.y < 0.01) { h.p.y = 0.01; if (h.v.y < 0) h.v.y *= -0.25; h.v.x *= 0.5; h.v.z *= 0.5; h.w.multiplyScalar(0.4); if (Math.abs(h.v.y) < 0.4 && h.v.x * h.v.x + h.v.z * h.v.z < 0.05) h.rest = true; }
+          const out = h.pl && ((h.pl.axis === 'z' ? h.p.z : h.p.x) - h.pl.at) * h.pl.side > 0.05; // 창 바깥: 바닥이 없다
+          if (h.p.y < 0.01 && !out) { h.p.y = 0.01; if (h.v.y < 0) h.v.y *= -0.25; h.v.x *= 0.5; h.v.z *= 0.5; h.w.multiplyScalar(0.4); if (Math.abs(h.v.y) < 0.4 && h.v.x * h.v.x + h.v.z * h.v.z < 0.05) h.rest = true; }
           _e.set(h.w.x * dt, h.w.y * dt, h.w.z * dt); _q.setFromEuler(_e); h.q.multiply(_q);
           h.ph += dt * (6 + Math.abs(h.w.x));
         }
         // glint: brightness flickers with the spin; resting shards twinkle slowly
         const g = h.rest ? 0.75 + 0.5 * Math.max(0, Math.sin(t * 3 + i)) : 0.6 + 1.9 * Math.pow(Math.max(0, Math.sin(h.ph)), 6);
         hMesh.setColorAt(i, _c.setRGB(0.78 * g, 0.92 * g, 1.0 * g)); colH = true;
-        const k = h.life > 1.9 ? 1 - (h.life - 1.9) / 0.5 : 1;
+        const k = h.life > h.max - 0.5 ? Math.max(0, (h.max - h.life) / 0.5) : 1;
         _s.set(h.s * k, h.s * k, h.s * k);
         _m.compose(h.p, h.q, _s); hMesh.setMatrixAt(i, _m);
       }

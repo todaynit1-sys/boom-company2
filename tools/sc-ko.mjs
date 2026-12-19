@@ -12,7 +12,7 @@ export default async ({ ev, shot, log, sleep, send, step }) => {
   const npc = (i) => ev(`__ppg.npc(${JSON.stringify(i)})`);
   const fresh = async (floor = 'office') => { await ev(`__ppg.start("free", { floor: ${JSON.stringify(floor)} })`); await step(60); };
   // watch for a KO'd person ever being removed / hidden (all parts)
-  const watchKo = async () => ev(`(() => { const bad = []; for (const n of __ppg.G.S.npcs) if (n.isKo && (n.gone || !n.group.visible || !n.group.parent)) bad.push(n.id); return bad; })()`);
+  const watchKo = async () => ev(`(() => { const bad = []; for (const n of __ppg.G.S.npcs) if (n.isKo && !n.away && (n.gone || !n.group.visible || !n.group.parent)) bad.push(n.id); return bad; })()`);
   let koViolations = 0;
   const stepW = async (n, chunk = 10) => { let s; for (let k = 0; k < n; k += chunk) { s = await step(Math.min(chunk, n - k)); const b = await watchKo(); if (b.length) { koViolations++; log('KO VIOLATION', JSON.stringify(b)); } } return s; };
   // put them back on their spot (standing, facing the player) when they're up and about; KO'd bodies stay put
@@ -35,8 +35,11 @@ export default async ({ ev, shot, log, sleep, send, step }) => {
       expect(!n.ko, `punch ${h}: not KO yet`);
       await stepW(30);
     }
-    expect(['아야!', '아얏!', '왜 나한테!', '앗 따거!'].includes(lines[0]), 'bubble 1 is an OUCH line: ' + lines[0]);
-    expect(['살려 주세요…', '별이 보여요…', '띠용…', '머리가 빙글빙글…'].includes(lines[1]), 'bubble 2 (멘탈 1) is a HELP line: ' + lines[1]);
+    // (대사는 js/lines.js 풀에서 뽑는다: 공통 + 회사 + 직급(hit) — 옛 네 줄 고정 목록 대신 지금 풀과 비교)
+    const pools = await ev(`(() => { const C = __ppg.lines.catalog(), o = C.office; const hitWho = []; for (const w of Object.values(C.who)) if (w.hit) hitWho.push(...w.hit);
+      return { ouch: o.ouch.concat(o.wait || [], hitWho), help: o.help }; })()`);
+    expect(pools.ouch.includes(lines[0]) && !pools.help.includes(lines[0]), 'bubble 1 is an OUCH line (lines.js ouch 풀): ' + lines[0]);
+    expect(pools.help.includes(lines[1]), 'bubble 2 (멘탈 1) is a HELP line (lines.js help 풀): ' + lines[1]);
     const d1 = await npc(i);
     expect(d1.state === 'dizzy' || d1.face === 'dizzy' || d1.stars, `at 멘탈 1 they wobble dizzy (${d1.state}, ${d1.face})`);
     // the 3rd punch: KO
@@ -220,7 +223,18 @@ export default async ({ ev, shot, log, sleep, send, step }) => {
       const inside = async () => { await ev(`__ppg.G.S.npcs[${i}].anchors()`); const n = await npc(i); const c = Z.axis === 'z' ? n.z : n.x, h = Z.axis === 'z' ? n.head[2] : n.head[0]; return { n, d: Math.max((c - Z.at) * Z.side, (h - Z.at) * Z.side) }; };
       let r = await inside();
       log('kicked at the window', JSON.stringify(r));
-      expect(r.n.ko && r.d < 0, `KO'd body stays inside the out-zone (d ${r.d.toFixed(2)})`);
+      // (창밖으로: 깨어 있는 채 차여 날아간 사람은 유리를 깨고 밖으로 나갈 수 있다 → 몇 초 뒤 안으로 돌아와야 한다)
+      if (r.n.state === 'out' || r.n.state === 'outGone') {
+        for (let k = 0; k < 20 && (r.n.state === 'out' || r.n.state === 'outGone'); k++) { await stepW(30, 15); r = await inside(); }
+        log('kicked out of the window → back', JSON.stringify({ state: r.n.state, visible: r.n.visible, d: r.d }));
+        expect(r.n.visible && r.n.inScene && r.d < 0, `kicked out of the window, came back inside (${r.n.state}, d ${r.d.toFixed(2)})`);
+        // 다시 기절시켜 창 앞 1.2 m 에 눕힌다 (아래 잡아 던지기 시험용)
+        await ev(`(() => { const n = __ppg.G.S.npcs[${i}]; n.standUp(true); n.state = 'idle'; n.t = 1; n.path = null; n.mental = 1; n.pos.set(${px} + 2, 0, ${pz} + 2); n.y = 0; n.place(); __ppg.tp(n.pos.x + 0.95, n.pos.z); __ppg.yaw(-Math.PI / 2); return true; })()`);
+        await step(2); await I.tap('KeyX'); await stepW(200, 20);
+        const st = await ev(`(() => { const n = __ppg.G.S.npcs[${i}]; if (n.state === 'ko') { n.pos.set(${px}, 0, ${pz}); n.place(); } return n.state; })()`);
+        r = await inside();
+        log('KO\'d again and laid 1.2 m from the window', st, JSON.stringify({ d: r.d }));
+      } else expect(r.n.ko && r.d < 0, `KO'd body stays inside the out-zone (d ${r.d.toFixed(2)})`);
       // grab (E 잡기 — the old 들기 is now the grab) and throw (Z) it at the window
       await ev(`(() => { const n = __ppg.G.S.npcs[${i}]; n.anchors(); __ppg.tp(n.chest.x - ${Z.axis === 'z' ? 0 : Z.side} * 0.8, n.chest.z - ${Z.axis === 'z' ? Z.side : 0} * 0.8); __ppg.yaw(${Z.axis === 'z' ? (Z.side > 0 ? 0 : Math.PI) : (Z.side > 0 ? Math.PI / 2 : -Math.PI / 2)}); })()`);
       await step(3);
