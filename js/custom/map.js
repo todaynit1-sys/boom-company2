@@ -134,7 +134,7 @@ export function inRoom(map, f, pad = 0.01) { return Math.abs(f.cx) + f.hx <= map
 export const WEIGHT = {
   ROOM: 40, TYPE: 4, DEF: 2.5, // (맞춤 시험: 물건 55개 방 → 어림 ≈ 실제 210 안팎)
   W: { aquarium: 85, printer: 25, serverRack: 7, vending: 6, drinkVend: 6, glassPane: 4, tv: 4, karaoke: 6,
-    blackboard: 3, lockers: 3, labBench: 3, servingCounter: 3, basketHoop: 3 },
+    blackboard: 3, lockers: 3, labBench: 3, servingCounter: 3, basketHoop: 3, bleachers: 4, payCounter: 4 },
 };
 export const BUDGET = { pc: 560, phone: 420 }; // (어림 무게 기준: 실제 호출로는 PC ≈450 · 휴대폰 ≈300 안팎)
 let budgetNow = BUDGET.pc;
