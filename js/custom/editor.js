@@ -128,13 +128,13 @@ function build() {
   R.pName.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); setPName(R.pName.value); R.pName.blur(); } });
   R.selP.append(R.roles, R.pName);
   R.sel.append(sr1, R.selP);
-  plan.appendChild(R.sel);
+  // (고른 것 도구 판은 팔레트 쪽 맨 위: 평면도를 가리지 않는다)
   main.appendChild(plan);
 
-  const side = el('div', 'ce-side');
+  const side = R.side = el('div', 'ce-side');
   R.tabs = el('div', 'ce-tabs'); R.tabs.setAttribute('role', 'tablist');
   R.pal = el('div', 'ce-pal');
-  side.append(R.tabs, R.pal);
+  side.append(R.sel, R.tabs, R.pal);
   main.appendChild(side);
   s2.appendChild(main);
 
@@ -148,7 +148,8 @@ function build() {
   R.save = btn('btn', '저장', () => slotDialog());
   R.link = btn('btn share', '링크 복사', () => doLink());
   R.rush = btn('btn warn', '1분 난동', () => play('rush'));
-  R.free = btn('btn primary', '해 보기 — 자유 난동', () => play('free'));
+  R.free = btn('btn primary', '해 보기', () => play('free'));
+  R.free.appendChild(el('span', 'ce-long', ' — 자유 난동')); // (휴대폰 세로: "해 보기"만)
   go.append(R.save, R.link, R.rush, R.free);
   bar.append(tools, go);
   s2.appendChild(bar);
@@ -279,7 +280,7 @@ function drawPal() {
   } else if (tab === '시작 위치') {
     mk('spawn', '시작 위치', (c, S) => drawSpawnIcon(c, S), '누른 곳에서 시작');
   } else {
-    for (const id of th.items) { const d = CAT().IB[id]; if (d.cat !== tab) continue; mk('item:' + id, d.name, (c, S) => CAT().drawIcon(c, id, S), d.wall ? '벽에 붙어요' : null); }
+    for (const id of th.items) { const d = CAT().IB[id]; if (d.cat !== tab) continue; mk('item:' + id, d.name, (c, S) => CAT().drawIcon(c, id, S), [d.wall ? '벽에 붙어요' : '', d.max ? `${d.max}개까지` : ''].filter(Boolean).join(' · ') || null); }
   }
   hint();
 }
@@ -371,7 +372,6 @@ function draw() {
       c.restore();
     }
   }
-  placeSelPanel();
 }
 function drawItem(c, it) {
   const d = CAT().IB[it.t]; if (!d) return;
@@ -440,6 +440,7 @@ function hitTest(pt) {
 function select(h) {
   sel = h;
   R.sel.hidden = !h;
+  R.side.classList.toggle('selecting', !!h); // (좁은 화면: 고르는 동안 팔레트 대신 도구 판)
   if (h) {
     if (h.kind === 'item') { const d = CAT().IB[h.o.t]; R.selName.textContent = d.name; R.selRot.disabled = !!d.wall; R.selDel.hidden = false; R.selP.hidden = true; }
     else if (h.kind === 'person') {
@@ -448,7 +449,6 @@ function select(h) {
       for (const b of R.roles.children) b.setAttribute('aria-pressed', String(b.dataset.role === h.o.role));
       R.pName.value = h.o.name || '';
     } else { R.selName.textContent = '시작 위치'; R.selRot.disabled = false; R.selDel.hidden = true; R.selP.hidden = true; }
-    placeSelPanel(); // (바로: 다음 프레임을 기다리면 누르려던 단추가 그사이 옮겨 간다)
   }
   redraw();
 }
@@ -458,13 +458,6 @@ function selBox() {
   if (sel.kind === 'item') { const f = CM.footprint(CAT().IB[sel.o.t], sel.o); return { x0: f.cx - f.hx, x1: f.cx + f.hx, z0: f.cz - f.hz, z1: f.cz + f.hz }; }
   const o = sel.o, r = sel.kind === 'spawn' ? 0.45 : 0.35;
   return { x0: o.x - r, x1: o.x + r, z0: o.z - r, z1: o.z + r };
-}
-// 고른 것 도구 판: 평면도 아래쪽 (고른 것이 아래에 있으면 위쪽)
-function placeSelPanel() {
-  if (!sel || R.sel.hidden) return;
-  const bb = selBox(); if (!bb) return;
-  const midZ = view.oz + ((bb.z0 + bb.z1) / 2) * view.s;
-  R.sel.classList.toggle('top', midZ > view.ch * 0.55);
 }
 function newItem(id, pt) {
   const d = CAT().IB[id];

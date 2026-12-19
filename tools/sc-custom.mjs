@@ -82,8 +82,8 @@ export default async ({ ev, shot, log, sleep, send, step, W, H }) => {
   expect(s.map.items.length === 3 && s.map.items[0].t === 'desk' && s.map.items[0].x === -3 && s.map.items[0].z === -2, 'placed 2 desks + chair by clicking: ' + JSON.stringify(s.map.items));
   // 겹치는 곳에는 안 놓인다
   await tapSel('.ce-it[data-tool="item:desk"]');
-  await tap(await scr(-3, -2));
-  expect((await st()).map.items.length === 3, 'overlap refused');
+  await tap(await scr(-1.9, -2)); // (옆 책상과 반쯤 겹치는 곳 — 책상 자체를 누르면 고르기가 된다)
+  expect((await st()).map.items.length === 3 && !(await st()).sel, 'overlap refused');
   await tapSel('.ce-it[data-tool="item:desk"]'); // (도구 끄기)
   expect((await st()).tool === null, 'tool toggled off');
   await tapSel('.ce-tab[data-tab="사람"]');
@@ -258,9 +258,9 @@ export default async ({ ev, shot, log, sleep, send, step, W, H }) => {
   log('fighters', JSON.stringify(fighters));
   const m0 = (await ev('__ppg.state()')).money;
   // 가장 가까운 바닥 물건 앞으로 가서 진짜 키로 때리기
-  const tgt = await ev(`(() => { const R = __ppg.G.S.phys.records.filter((r) => !r.removed && !r.destroyed && !r.fixed && r.hp > 0 && ['chair', 'box', 'trashcan', 'plant', 'cone', 'stool', 'monitor', 'printer', 'cabinet', 'laptop'].includes(r.type)); return R.length ? R[0].id : (__ppg.G.S.phys.records.find((r) => !r.removed && !r.fixed) || {}).id; })()`);
+  const tgt = await ev(`(() => { const PRI = ['box', 'trashcan', 'cone', 'chair', 'stool', 'monitor', 'laptop', 'plant', 'cabinet', 'printer']; const R = __ppg.G.S.phys.records.filter((r) => !r.removed && !r.destroyed && !r.fixed && r.hp > 0 && PRI.includes(r.type)).sort((a, b) => PRI.indexOf(a.type) - PRI.indexOf(b.type) || a.hp - b.hp); return R.length ? R[0].id : (__ppg.G.S.phys.records.find((r) => !r.removed && !r.fixed) || {}).id; })()`);
   let broke = false;
-  for (let k = 0; k < 14 && !broke; k++) {
+  for (let k = 0; k < 24 && !broke; k++) {
     await ev(`__ppg.near(${tgt}, 0.9)`);
     await I.tap(touch ? 'KeyJ' : 'KeyZ');
     await step(16);

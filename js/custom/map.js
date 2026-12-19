@@ -134,6 +134,8 @@ export function itemBlocked(map, o, skip = null) {
   if (!inRoom(map, f)) return '방 밖이에요';
   if (def.wall && winSide(map) && R_WALL[rot4(o.r)] === winSide(map)) return '창이 있는 벽이에요';
   if (!def.wall && rectCircle(f, map.spawn.x, map.spawn.z, SPAWN_R)) return '시작 위치 둘레는 비워 둬요';
+  // 무거운 물건은 한 맵에 def.max 개까지 (catalog.js: 묶어 그리기가 안 되는 것)
+  if (def.max > 0 && map.items.filter((q) => q.t === o.t && q !== o && q !== skip).length >= def.max) return `${def.name}은(는) ${def.max}개까지예요`;
   for (const q of map.items) {
     if (q === skip || q === o) continue;
     const qd = CAT.IB[q.t]; if (!qd) continue;
