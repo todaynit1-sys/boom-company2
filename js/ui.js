@@ -1,5 +1,7 @@
 // 회사 뿌개기 — 화면 UI (HUD, 메뉴, 터치 조작)
-// 다른 프로젝트 모듈이나 three.js를 가져오지 않는다.
+// three.js 나 게임 로직은 가져오지 않는다 (번외 목록과 자랑 카드 그리기만 가져온다).
+import { BONUS } from './bonus.js';
+import * as photo from './photo.js';
 
 const $ = (id) => document.getElementById(id);
 const root = document.documentElement;
@@ -99,7 +101,8 @@ function grab() {
     'r-items', 'r-total', 'r-best', 'r-relief', 'r-relief-bar', 'r-rank', 'r-comment', 'b-retry', 'b-share', 'b-title',
     'fade', 'f-time', 'f-title', 'f-sub', 'boot', 'hearts', 'names', 'n-boss', 'n-mid', 'n-me', 'n-save', 'n-reset', 'n-link',
     'n-close', 'n-note', 't-names', 't-names-sub', 't-diff', 't-story', 't-lv-sub', 't-best-boss', 'f-lv', 'f-goal', 'levels', 'lv-grid',
-    'lv-diff', 'lv-stars', 'lv-close', 'r-h', 'r-stars', 'b-next', 'b-levels', 't-gfx', 't-custom', 'p-edit', 'b-edit']) E[id] = $(id);
+    'lv-diff', 'lv-stars', 'lv-close', 'r-h', 'r-stars', 'b-next', 'b-levels', 't-gfx', 't-custom', 'p-edit', 'b-edit',
+    'bhud', 'bh-main', 'bh-left', 'bh-sub', 't-bonus', 'r-score', 'b-other', 'b-pick', 'b-card', 'b-card-img', 'share', 's-img', 's-note', 's-send', 's-save', 's-copy', 's-close']) E[id] = $(id);
   E.stressIn = E.stress && E.stress.querySelector('.s-in b');
   E.promptKey = E.prompt && E.prompt.querySelector('.kc b');
   E.promptText = E.prompt && E.prompt.querySelector('.pt');
@@ -297,6 +300,35 @@ function syncTitleOpts() {
   if (E['t-gfx']) for (const b of E['t-gfx'].querySelectorAll('button')) b.setAttribute('aria-checked', String(b.dataset.q === settings.gfx));
 }
 
+/* ---------- 번외 게임 (목록은 bonus.js) ---------- */
+const bonusBtn = (b, best) => {
+  const el = document.createElement('button');
+  el.type = 'button'; el.dataset.bonus = b.id; if (b.rule) el.title = b.rule;
+  const n = document.createElement('b'); n.textContent = b.name;
+  const s = document.createElement('small'); s.textContent = best > 0 ? '최고 ' + scoreText(best, b.unit, true) : '기록 없음';
+  el.append(n, s);
+  return el;
+};
+// 점수 글자: 피해액 '12,000원' · 거리 '12.3m' · 장수 '34장' (short: 좁은 버튼에서 백만 원부터 만원 단위)
+function scoreText(v, unit, short) {
+  const n = Number(v) || 0;
+  if (unit === 'm') return n.toFixed(1) + 'm';
+  if (unit === 'count') return fmt(n) + '장';
+  return short && n >= 1e6 ? fmt(Math.floor(n / 1e4)) + '만원' : fmt(n) + '원';
+}
+let bonusBest = {};
+function drawBonusMenu(best) {
+  bonusBest = best && typeof best === 'object' ? best : {};
+  const el = E['t-bonus']; if (!el) return;
+  el.textContent = '';
+  for (const b of BONUS) el.appendChild(bonusBtn(b, Number(bonusBest[b.id]) || 0));
+}
+function startBonus(e) {
+  const b = e.target.closest('[data-bonus]'); if (!b) return;
+  blurActive();
+  call('start', 'bonus', { bonus: b.dataset.bonus, floor: 'office', gender: settings.gender });
+}
+
 /* ---------- 난이도 칩 (첫 화면 · 레벨 선택 창에 같은 모양) ----------
    목록과 지금 값은 main.js 가 diff.js 에서 읽어 넘긴다 (ui 는 다른 모듈을 가져오지 않는다) */
 const FALLBACK_DIFFS = [{ id: 'easy', n: '쉬움', sub: '' }, { id: 'normal', n: '보통', sub: '' }, { id: 'hard', n: '어려움', sub: '' }];
@@ -389,31 +421,114 @@ function readNameFields() {
 }
 
 /* ---------- 청구서 ---------- */
-const MODE_LABEL = { story: '본게임', rush: '1분 난동 · 일반', boss: '1분 난동 · 보스전', free: '자유 난동' };
+// 번외 결과의 [다른 번외]: 버튼 자리에 나머지 번외를 보여 준다
+function pickBonus(show) {
+  const el = E['b-pick']; if (!el) return;
+  el.hidden = !show;
+  E.bill.querySelector('.b-btns').hidden = !!show;
+  if (!show) return;
+  el.textContent = '';
+  const cur = lastBill && lastBill.bonus && lastBill.bonus.id;
+  for (const b of BONUS) if (b.id !== cur) { const x = bonusBtn(b, Number(bonusBest[b.id]) || 0); x.classList.add('btn'); el.appendChild(x); }
+  const back = document.createElement('button');
+  back.type = 'button'; back.className = 'btn ghost'; back.dataset.back = '1'; back.textContent = '뒤로';
+  el.appendChild(back);
+}
+const MODE_LABEL = { story: '본게임', rush: '1분 난동 · 일반', boss: '1분 난동 · 보스전', free: '자유 난동', bonus: '번외 게임' };
 const modeLabel = (d) => (d.custom ? `내 맵 · ${d.mode === 'rush' ? '1분 난동' : '자유 난동'}` : d.mode === 'story' && d.level ? `레벨 ${d.level.n} · ${d.level.title}` : MODE_LABEL[d.mode] || '난동');
 let lastBill = null;
-async function shareBill() {
-  const d = lastBill || {};
+const siteUrl = () => location.origin + location.pathname.replace(/tools\/[^/]*$/, '');
+function shareText(d) {
+  if (d.mode === 'bonus' && d.bonus) return `회사 뿌개기 번외 「${d.bonus.name || ''}」 ${scoreText(d.bonus.score, d.bonus.unit)}` + (d.bonus.isBest ? ' · 신기록' : '');
   const mode = d.custom ? `내 맵 「${d.custom}」` : d.mode === 'story' && d.level ? `레벨 ${d.level.n} ${starText(d.level.stars)}` : MODE_LABEL[d.mode] || '회사 뿌개기';
-  const url = location.origin + location.pathname.replace(/tools\/[^/]*$/, '');
-  const text = `회사 뿌개기 ${mode} 피해 청구서: ${fmt(d.total)}원` + (d.diff ? ` · ${d.diff}` : '') +
+  return `회사 뿌개기 ${mode} 피해 청구서: ${fmt(d.total)}원` + (d.diff ? ` · ${d.diff}` : '') +
     (d.title ? ` · 칭호 「${d.title}」` : '') +
     (d.relief != null ? ` · 스트레스 ${Math.round(d.relief)}% 해소` : '');
+}
+// 글자만 공유 (카드를 만들지 못했을 때): 공유 창이 없으면 복사
+async function shareTextOnly(d) {
   if (navigator.share) {
-    try { await navigator.share({ title: '회사 뿌개기', text, url }); return; }
+    try { await navigator.share({ title: '회사 뿌개기', text: shareText(d), url: siteUrl() }); return; }
     catch (e) { if (e && e.name === 'AbortError') return; }
   }
-  const full = text + '\n' + url;
-  let ok = false;
-  try { if (navigator.clipboard && window.isSecureContext) { await navigator.clipboard.writeText(full); ok = true; } } catch (e) { /* 아래 방법으로 */ }
-  if (!ok) {
-    try {
-      const ta = document.createElement('textarea');
-      ta.value = full; ta.setAttribute('readonly', ''); ta.style.cssText = 'position:fixed;left:-9999px;top:0;opacity:0';
-      document.body.appendChild(ta); ta.select(); ok = document.execCommand('copy'); ta.remove();
-    } catch (e) { ok = false; }
-  }
-  ui.toast(ok ? '청구서를 복사했어요. 붙여 넣어 자랑해 보세요' : '복사하지 못했어요. 화면을 캡처해 주세요', 2600);
+  await copyShareText(d);
+}
+async function copyShareText(d) {
+  const ok = await copyText(shareText(d) + '\n' + siteUrl());
+  ui.toast(ok ? '글자를 복사했어요. 붙여 넣어 자랑해 보세요' : '복사하지 못했어요. 화면을 캡처해 주세요', 2600);
+}
+
+/* ---------- 자랑 카드 (그리기는 photo.js) ----------
+   결과 화면이 뜨면 이 기기 안에서 한 장 만들어 미리보기로 보여 준다. 저장 · 공유는 버튼을 눌렀을 때만. */
+let cardJob = null; // { d, p: Promise<job|null>, blob, url, file }
+function cardData(d) {
+  const b = d.mode === 'bonus' ? d.bonus || {} : null;
+  const items = b ? (b.lines || []).map((l) => [String(l[0] == null ? '' : l[0]), String(l[1] == null ? '' : l[1])])
+    : [...(d.items || []), ...(d.people || [])].sort((x, y) => y.amount - x.amount).map((it) => [it.name + (it.count > 1 ? ` ×${it.count}` : ''), fmt(it.amount) + '원']);
+  const best = b ? b.isBest : d.isBest;
+  return {
+    photo: d.photo,
+    heading: b ? b.name || '번외 게임' : d.custom ? `「${d.custom}」` : '피해 청구서',
+    mode: b ? '번외 게임' : (d.mode === 'story' && d.level ? `레벨 ${d.level.n} ${starText(d.level.stars)}` : modeLabel(d)) + (d.diff ? ` · ${d.diff}` : ''),
+    scoreLabel: b ? '기록' : '합계',
+    score: b ? scoreText(b.score, b.unit) : fmt(d.total) + '원',
+    stamp: best ? '신기록' : '', title: d.title || '',
+    items, who: d.who || names.me, boss: names.boss,
+    url: siteUrl().replace(/^https?:\/\//, '').replace(/\/(index\.html)?$/, ''),
+  };
+}
+function dropCard() {
+  if (cardJob && cardJob.url) { const u = cardJob.url; later(() => URL.revokeObjectURL(u), 4000); } // (막 누른 저장이 끝날 시간)
+  cardJob = null;
+  if (E['b-card']) { E['b-card'].hidden = true; E['b-card-img'].removeAttribute('src'); }
+  if (E.share) { E.share.hidden = true; E['s-img'].removeAttribute('src'); }
+}
+function makeCard(d) {
+  dropCard();
+  const job = { d };
+  cardJob = job;
+  // 결과 화면이 먼저 뜨고 나서 그린다
+  job.p = new Promise((r) => later(r, 120)).then(() => (cardJob === job ? photo.card(cardData(d)) : null)).then((blob) => {
+    if (!blob || cardJob !== job) return null;
+    job.blob = blob; job.url = URL.createObjectURL(blob);
+    try { job.file = new File([blob], '회사뿌개기.jpg', { type: blob.type }); } catch (e) { job.file = null; }
+    E['b-card-img'].src = job.url;
+    E['b-card'].hidden = false;
+    anim(E['b-card'], [{ opacity: 0 }, { opacity: 1 }], { duration: 240 });
+    return job;
+  }).catch((e) => { console.warn('[ui] card', e && e.message); return null; });
+}
+const canShareFile = (job) => { try { return !!(job && job.file && navigator.share && navigator.canShare && navigator.canShare({ files: [job.file] })); } catch (e) { return false; } };
+function openShare(job) {
+  if (!E.share || !job || !job.url) return;
+  E['s-img'].src = job.url;
+  E['s-send'].hidden = !canShareFile(job);
+  E['s-note'].textContent = isTouch ? '저장이 안 되면 그림을 길게 눌러 저장해 주세요.' : '이미지를 저장해서 단톡방에 올려 보세요.';
+  E.share.hidden = false;
+}
+async function sendCard(job) {
+  try { await navigator.share({ files: [job.file], title: '회사 뿌개기', text: shareText(job.d) + '\n' + siteUrl() }); return true; }
+  catch (e) { return !!(e && e.name === 'AbortError'); } // (스스로 닫은 것은 실패가 아니다)
+}
+let sharing = false;
+async function shareBill() {
+  if (sharing) return;
+  sharing = true;
+  const d = lastBill || {};
+  try {
+    const job = cardJob && cardJob.d === d ? await cardJob.p : null;
+    if (lastBill !== d) return;
+    if (!job) { await shareTextOnly(d); return; }
+    if (canShareFile(job) && await sendCard(job)) return;
+    if (lastBill === d) openShare(job);
+  } finally { sharing = false; }
+}
+function saveCard() {
+  const job = cardJob; if (!job || !job.url) return;
+  const a = document.createElement('a');
+  a.href = job.url; a.download = `회사뿌개기-${Date.now().toString(36)}.jpg`;
+  document.body.appendChild(a); a.click(); a.remove();
+  ui.toast('이미지를 저장했어요', 2000);
 }
 
 /* ---------- 버튼 연결 ---------- */
@@ -427,6 +542,18 @@ function bindUI() {
   // 출근하기 → 레벨 선택 창
   on(E['t-story'], () => call('levels'));
   for (const b of E.title.querySelectorAll('[data-free]')) on(b, () => call('start', 'free', { floor: b.dataset.free, gender: settings.gender }));
+  // 번외 게임: 첫 화면 카드 · 결과 화면의 [다른 번외]
+  if (E['t-bonus']) E['t-bonus'].addEventListener('click', startBonus);
+  if (E['b-pick']) E['b-pick'].addEventListener('click', (e) => { if (e.target.closest('[data-back]')) { blurActive(); pickBonus(false); } else startBonus(e); });
+  on(E['b-other'], () => pickBonus(true));
+  // 자랑 카드
+  on(E['b-card'], () => openShare(cardJob));
+  on(E['s-send'], async () => { const job = cardJob; if (job && !(await sendCard(job))) ui.toast('공유하지 못했어요. 이미지를 저장해 주세요', 2400); });
+  on(E['s-save'], () => saveCard());
+  on(E['s-copy'], () => copyShareText(lastBill || {}));
+  on(E['s-close'], () => { E.share.hidden = true; });
+  if (E.share) E.share.addEventListener('pointerdown', (e) => { if (e.target === E.share) E.share.hidden = true; });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && E.share && !E.share.hidden) { e.preventDefault(); E.share.hidden = true; } });
   // 난이도 칩 (첫 화면 · 레벨 선택 창): 누르면 바로 저장 (main → diff.js setDiff)
   for (const el of [E['t-diff'], E['lv-diff']]) if (el) el.addEventListener('click', (e) => {
     const b = e.target.closest('[data-diff]'); if (!b) return;
@@ -502,6 +629,9 @@ function bindUI() {
   document.addEventListener('selectstart', (e) => { if (!(e.target.closest && e.target.closest('input,textarea'))) e.preventDefault(); });
 }
 
+const BH = { main: null, sub: null, left: null, t: 0 };
+const THROWS = 5; // 멀리 던지기 기회 수 (점 다섯 개)
+
 /* ================= 공개 API ================= */
 export const ui = {
   settings,
@@ -568,6 +698,8 @@ export const ui = {
     const won = (n) => (n >= 1e6 ? `${fmt(Math.floor(n / 1e4))}만원` : `${fmt(n)}원`);
     E['t-best'].textContent = best > 0 ? `최고 ${won(best)}` : '기록 없음';
     if (E['t-best-boss']) E['t-best-boss'].textContent = bestBoss > 0 ? `최고 ${won(bestBoss)}` : '기록 없음';
+    drawBonusMenu(d.bonusBest);
+    ui.bonusHud(null);
     const N = d.levelN || 8, nx = d.next || 1;
     if (E['t-lv-sub']) E['t-lv-sub'].textContent = d.stars > 0 ? `레벨 1~${N} · 다음 레벨 ${nx}` : `레벨 1~${N} · 하루를 레벨로`;
     const dd = E['t-days'];
@@ -654,6 +786,30 @@ export const ui = {
     const low = n <= 10;
     el.classList.toggle('low', low);
     if (low && n > 0) anim(el, [{ transform: 'scale(1.25)' }, { transform: 'scale(1)' }], { duration: 320, easing: 'ease-out' });
+  },
+
+  // 번외 진행 표시: { id, main 큰 점수, sub 작은 설명, left 남은 기회 } — 매 프레임 불러도 됨. null 이면 끔 (스트레스 · 기력 · 피해액은 번외에서 숨긴다)
+  bonusHud(d) {
+    const el = E.bhud; if (!el) return;
+    if (!d) { if (!el.hidden) { el.hidden = true; E.hud.classList.remove('bonus'); BH.main = BH.sub = BH.left = null; } return; }
+    if (el.hidden) { el.hidden = false; E.hud.classList.add('bonus'); }
+    const main = String(d.main == null ? '' : d.main), sub = String(d.sub == null ? '' : d.sub), left = d.left == null || !Number.isFinite(+d.left) ? null : Math.max(0, Math.round(+d.left));
+    if (main !== BH.main) {
+      const first = BH.main == null; BH.main = main;
+      E['bh-main'].textContent = main;
+      const t = now();
+      if (!first && t - (BH.t || 0) > 120 && !root.classList.contains('calm')) { BH.t = t; anim(E['bh-main'], [{ transform: 'scale(1.16)' }, { transform: 'scale(1)' }], { duration: 220, easing: 'cubic-bezier(.2,.8,.3,1)' }); }
+    }
+    if (sub !== BH.sub) { BH.sub = sub; E['bh-sub'].textContent = sub; E['bh-sub'].hidden = !sub; }
+    if (left !== BH.left) {
+      BH.left = left;
+      const lf = E['bh-left']; lf.hidden = left == null; lf.textContent = '';
+      if (left != null) {
+        lf.setAttribute('aria-label', `남은 기회 ${left}번`);
+        lf.append('남은 기회');
+        for (let i = 0; i < Math.max(THROWS, left); i++) { const p = document.createElement('i'); if (i < left) p.className = 'on'; lf.appendChild(p); }
+      }
+    }
   },
 
   // grows with the count (tiers recolour it at 10 / 20 / 30); every hit kicks it, milestones kick harder
@@ -959,18 +1115,22 @@ export const ui = {
 
   bill(data) {
     const el = E.bill;
-    if (!data) { el.hidden = true; lastBill = null; return; }
+    if (!data) { el.hidden = true; lastBill = null; dropCard(); return; }
+    if (data.photo === undefined) data.photo = photo.best();
     lastBill = data;
+    const B = data.mode === 'bonus' ? data.bonus || {} : null;
     E['r-co'].textContent = data.company || '(주)가족같은회사';
     const d = new Date();
     const p2 = (n) => String(n).padStart(2, '0');
     const L = data.mode === 'story' && data.level ? data.level : null;
     el.classList.toggle('lv', !!L);
     el.classList.toggle('fail', !!(L && L.fail));
-    if (E['r-h']) E['r-h'].textContent = L && L.fail === 'ko' ? '퇴사 처리 통지서' : L && L.fail === 'quit' ? '조퇴 처리 통지서' : data.custom ? `「${data.custom}」 피해 청구서` : '피해 청구서';
+    if (E['r-h']) E['r-h'].textContent = L && L.fail === 'ko' ? '퇴사 처리 통지서' : L && L.fail === 'quit' ? '조퇴 처리 통지서' : B ? `${B.name || '번외 게임'} 결과` : data.custom ? `「${data.custom}」 피해 청구서` : '피해 청구서';
     el.classList.toggle('custom', !!data.custom);
     if (E['b-edit']) E['b-edit'].hidden = !data.custom;
     E['r-meta'].textContent = `${modeLabel(data)}` + (data.diff ? ` · ${data.diff}` : '') + ` · ${d.getFullYear()}.${p2(d.getMonth() + 1)}.${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}` + (data.meta ? ` · ${data.meta}` : '') + (data.who ? ` · 청구 대상 ${data.who}` : '');
+    el.classList.toggle('bonus', !!B);
+    if (E['r-score']) { E['r-score'].hidden = !B; E['r-score'].textContent = B ? scoreText(B.score, B.unit) : ''; }
     // 레벨 별: ★ 클리어 · ★ 목표 피해액 · ★ 안 쓰러짐
     const rs = E['r-stars'];
     if (rs) {
@@ -998,10 +1158,19 @@ export const ui = {
     E['b-retry'].classList.toggle('primary', !next);
     E['b-share'].hidden = !!(L && L.fail);
     E['b-title'].hidden = !!L;
+    if (E['b-other']) E['b-other'].hidden = !B;
+    if (B && B.id && B.isBest) bonusBest[B.id] = Math.max(Number(bonusBest[B.id]) || 0, Number(B.score) || 0);
+    pickBonus(false);
     const tb = E['r-items'];
     tb.textContent = '';
     const items = data.items || [], people = data.people || [];
-    if (!items.length && !people.length) {
+    if (B) for (const l of B.lines || []) {
+      const tr = document.createElement('tr');
+      const n = document.createElement('td'); n.className = 'n'; n.colSpan = 2; n.textContent = l[0];
+      const a = document.createElement('td'); a.className = 'a'; a.textContent = l[1] == null ? '' : l[1];
+      tr.append(n, a); tb.appendChild(tr);
+    }
+    if (!B && !items.length && !people.length) {
       const tr = document.createElement('tr'); tr.className = 'empty';
       const td = document.createElement('td'); td.colSpan = 3; td.textContent = '부순 물건이 없어요. 참 착한 직원이네요';
       tr.appendChild(td); tb.appendChild(tr);
@@ -1013,9 +1182,9 @@ export const ui = {
       const a = document.createElement('td'); a.className = 'a'; a.textContent = fmt(it.amount) + '원';
       tr.append(n, c, a); tb.appendChild(tr);
     };
-    for (const it of items) row(it);
+    if (!B) for (const it of items) row(it);
     // 기절시킨 사람들 (치료비 · 위자료) as their own section under the things
-    if (people.length) {
+    if (!B && people.length) {
       const tr = document.createElement('tr'); tr.className = 'sec';
       const td = document.createElement('td'); td.colSpan = 3; td.textContent = '사람 (치료비 · 위자료)';
       tr.appendChild(td); tb.appendChild(tr);
@@ -1025,7 +1194,11 @@ export const ui = {
     const best = E['r-best'];
     best.textContent = '';
     const bl = L ? `레벨 ${L.n} ` : data.mode === 'boss' ? '보스전 ' : data.mode === 'rush' ? '일반 ' : '';
-    if (data.isBest) {
+    if (B) { // 번외: 신기록은 도장으로, 아니면 최고 기록 한 줄
+      const bb = Number(B.best) || 0;
+      if (B.isBest) best.textContent = bb > 0 && bb !== Number(B.score) ? `이전 최고 ${scoreText(bb, B.unit)}` : '';
+      else if (bb > 0) best.textContent = `최고 기록 ${scoreText(bb, B.unit)}`;
+    } else if (data.isBest) {
       const nb = document.createElement('span'); nb.className = 'nb'; nb.textContent = '신기록';
       best.append(nb, document.createTextNode(data.best > 0 && data.best !== data.total ? `${bl}이전 최고 ${fmt(data.best)}원` : `${bl}최고 기록 갱신`));
     } else if (data.best > 0) best.textContent = `${bl}최고 기록 ${fmt(data.best)}원`;
@@ -1033,12 +1206,13 @@ export const ui = {
     const r = clamp(Math.round(Number(data.relief) || 0), 0, 100);
     E['r-relief'].textContent = r + '%';
     E['r-relief-bar'].style.width = '0%';
-    E['r-rank'].textContent = data.title || '';
+    E['r-rank'].textContent = B && B.isBest ? '신기록' : data.title || '';
     E['r-comment'].textContent = data.comment || '';
     el.hidden = false;
     el.querySelector('.r-scroll').scrollTop = 0;
     requestAnimationFrame(() => requestAnimationFrame(() => { E['r-relief-bar'].style.width = r + '%'; }));
     joyReset(); releaseButtons();
+    if (L && L.fail) dropCard(); else makeCard(data);
   },
 };
 

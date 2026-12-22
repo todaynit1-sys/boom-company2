@@ -24,7 +24,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Black+Han+Sans&family=Noto+Sans+KR:wght@500;700;900&display=swap">
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="css/style.css?v=12">
+<link rel="stylesheet" href="css/style.css?v=13">
 <script type="importmap">
 {
   "imports": {
@@ -80,6 +80,11 @@
       </div>
       <div id="hearts" class="pill" hidden aria-label="기력"></div>
       <div id="timer" hidden></div>
+      <div id="bhud" class="card" hidden>
+        <b id="bh-main"></b>
+        <span id="bh-left" hidden></span>
+        <span id="bh-sub"></span>
+      </div>
     </div>
     <div class="hud-tr">
       <div class="tr-row">
@@ -123,6 +128,10 @@
             <button type="button" data-mode="rush"><b>일반</b><small id="t-best">기록 없음</small></button>
             <button type="button" data-mode="boss"><b>보스전</b><small id="t-best-boss">기록 없음</small></button>
           </div>
+        </div>
+        <div class="mbtn m-bonus">
+          <div class="r-hd"><b>번외 게임</b><small>짧게 한 판, 기록 세우기</small></div>
+          <div class="bonus3" id="t-bonus" role="group" aria-label="번외 게임 고르기"></div>
         </div>
         <div class="mbtn m-free">
           <b>자유 난동</b><small>시간 제한 없이, 층을 골라요</small>
@@ -219,6 +228,7 @@
           <h3 class="r-h" id="r-h">피해 청구서</h3>
           <p class="r-meta" id="r-meta"></p>
           <div class="r-stars" id="r-stars" hidden></div>
+          <div class="r-score" id="r-score" hidden></div>
           <table class="r-items"><tbody id="r-items"></tbody></table>
           <div class="r-total"><span>합계</span><b id="r-total"></b></div>
           <p class="r-best" id="r-best"></p>
@@ -227,13 +237,33 @@
           <p class="r-comment" id="r-comment"></p>
         </div>
       </div>
+      <div class="b-foot">
+      <button type="button" class="b-card" id="b-card" aria-label="자랑 카드 크게 보기" hidden><img id="b-card-img" alt="자랑 카드 미리보기"><span>자랑 카드</span></button>
       <div class="b-btns">
         <button type="button" class="btn primary" id="b-next" hidden>다음 레벨</button>
         <button type="button" class="btn primary" id="b-retry">다시 하기</button>
         <button type="button" class="btn ghost" id="b-levels" hidden>레벨 선택</button>
+        <button type="button" class="btn ghost" id="b-other" hidden>다른 번외</button>
         <button type="button" class="btn share" id="b-share">자랑하기</button>
         <button type="button" class="btn ghost" id="b-edit" hidden>꾸미기로 돌아가기</button>
         <button type="button" class="btn ghost" id="b-title">처음으로</button>
+      </div>
+      <div class="b-btns b-pick" id="b-pick" hidden></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 자랑 카드 -->
+  <div id="share" class="modal" hidden>
+    <div class="s-card" role="dialog" aria-labelledby="s-h">
+      <img id="s-img" alt="이번 판 자랑 카드">
+      <div class="s-side">
+        <h3 id="s-h">자랑 카드</h3>
+        <p id="s-note"></p>
+        <button type="button" class="btn share" id="s-send" hidden>공유하기</button>
+        <button type="button" class="btn primary" id="s-save">이미지 저장</button>
+        <button type="button" class="btn" id="s-copy">글자 복사</button>
+        <button type="button" class="btn ghost" id="s-close">닫기</button>
       </div>
     </div>
   </div>
@@ -253,6 +283,6 @@
   <div id="boot"><div><p class="logo sm"><span class="l1">회사</span><span class="l2">뿌개기</span></p><p class="boot-t">불러오는 중…</p></div></div>
 </div>
 
-<script type="module" src="js/main.js?v=12"></script>
+<script type="module" src="js/main.js?v=13"></script>
 </body>
 </html>
