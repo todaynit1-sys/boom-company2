@@ -566,7 +566,10 @@ button.mbtn:active { transform: scale(.98); }
 .b-foot .b-btns { flex: 1 1 0; min-width: 0; }
 /* 자랑 카드 미리보기: 좁은 화면은 버튼 옆, 넓은 화면은 청구서 오른쪽에 */
 .b-card { flex: none; width: 84px; padding: 4px 4px 0; border-radius: 6px; background: #fff; color: #33343d; box-shadow: 0 6px 16px rgba(0, 0, 0, .45); transform: rotate(-3deg); transition: transform .15s; }
-.b-card img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 3px; }
+.b-card img { display: block; width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 3px; background: #e6e2d6; }
+.b-card:not(.ready) { cursor: default; pointer-events: none; }
+.b-card:not(.ready) img { visibility: hidden; }
+.b-card:not(.ready)::before { content: ""; position: absolute; left: 4px; right: 4px; top: 4px; aspect-ratio: 4 / 5; border-radius: 3px; background: #e6e2d6; }
 .b-card span { display: block; padding: 2px 0 4px; font-size: 11px; font-weight: 900; text-align: center; }
 .b-card:hover { transform: rotate(0) scale(1.03); }
 .r-score { margin: 0 0 12px; padding: 4px 0 14px; text-align: center; font-family: var(--head-font); font-size: 52px; line-height: 1.05; color: #d92335; border-bottom: 2px dashed #cfcabb; overflow-wrap: anywhere; }

@@ -480,23 +480,24 @@ function cardData(d) {
 function dropCard() {
   if (cardJob && cardJob.url) { const u = cardJob.url; later(() => URL.revokeObjectURL(u), 4000); } // (막 누른 저장이 끝날 시간)
   cardJob = null;
-  if (E['b-card']) { E['b-card'].hidden = true; E['b-card-img'].removeAttribute('src'); }
+  if (E['b-card']) { E['b-card'].hidden = true; E['b-card'].classList.remove('ready'); E['b-card-img'].removeAttribute('src'); }
   if (E.share) { E.share.hidden = true; E['s-img'].removeAttribute('src'); }
 }
 function makeCard(d) {
   dropCard();
   const job = { d };
   cardJob = job;
+  if (E['b-card']) E['b-card'].hidden = false; // 자리를 먼저 잡아 둔다 (나중에 끼어들어 버튼을 밀면 잘못 누르게 된다)
   // 결과 화면이 먼저 뜨고 나서 그린다
   job.p = new Promise((r) => later(r, 120)).then(() => (cardJob === job ? photo.card(cardData(d)) : null)).then((blob) => {
     if (!blob || cardJob !== job) return null;
     job.blob = blob; job.url = URL.createObjectURL(blob);
     try { job.file = new File([blob], '회사뿌개기.jpg', { type: blob.type }); } catch (e) { job.file = null; }
     E['b-card-img'].src = job.url;
-    E['b-card'].hidden = false;
-    anim(E['b-card'], [{ opacity: 0 }, { opacity: 1 }], { duration: 240 });
+    E['b-card'].classList.add('ready');
+    anim(E['b-card-img'], [{ opacity: 0 }, { opacity: 1 }], { duration: 240 });
     return job;
-  }).catch((e) => { console.warn('[ui] card', e && e.message); return null; });
+  }).catch((e) => { console.warn('[ui] card', e && e.message); if (cardJob === job && E['b-card']) E['b-card'].hidden = true; return null; });
 }
 const canShareFile = (job) => { try { return !!(job && job.file && navigator.share && navigator.canShare && navigator.canShare({ files: [job.file] })); } catch (e) { return false; } };
 function openShare(job) {
