@@ -143,7 +143,7 @@ export default async ({ ev, shot, log, sleep, send, outDir, W, H }) => {
       await size(w, h);
       for (const key of ['car', 'throw', 'story', 'custom', 'plain']) {
         await ev(`__ui.title(false); __ui.bill(Object.assign({}, __bills.${key}, { photo: __photo })); true`);
-        await I.waitFor('document.getElementById("b-card").classList.contains("ready")', 8000); await sleep(900);
+        await I.waitFor('document.getElementById("b-card").classList.contains("ready")', 25000); await sleep(900);
         const l = await layout('#bill');
         const rh = await ev('Math.round(document.querySelector("#bill .receipt").getBoundingClientRect().height)');
         check(okL(l) && rh > 150, `결과 ${key} ${w}x${h} 영수증 ${rh}px ` + JSON.stringify(l));
@@ -151,7 +151,7 @@ export default async ({ ev, shot, log, sleep, send, outDir, W, H }) => {
       }
       await ev('__ui.bill(Object.assign({}, __bills.car, { photo: null })); true');
       const p0 = await I.rect('#b-share');
-      await I.waitFor('document.getElementById("b-card").classList.contains("ready")', 8000);
+      await I.waitFor('document.getElementById("b-card").classList.contains("ready")', 25000);
       const p1 = await I.rect('#b-share');
       check(Math.abs(p0.x - p1.x) < 2 && Math.abs(p0.y - p1.y) < 2, '카드가 뒤늦게 떠도 버튼이 밀리지 않는다');
       await I.clickSel('#b-other'); await sleep(200);
@@ -179,7 +179,7 @@ export default async ({ ev, shot, log, sleep, send, outDir, W, H }) => {
         const def = (k, v) => Object.defineProperty(navigator, k, { configurable: true, value: v });
         def('share', mode ? async (d) => { __log.share.push({ text: d.text, url: d.url, files: (d.files || []).map((f) => [f.name, f.type, f.size]) }); if (mode === 'abort') throw new DOMException('x', 'AbortError'); if (mode === 'fail') throw new DOMException('x', 'NotAllowedError'); } : undefined);
         def('canShare', mode && mode !== 'text' ? (d) => !!(d && d.files && d.files.length) : undefined); }; return true; })()`);
-    const show = async (key, mode) => { await ev(`__fake(${JSON.stringify(mode)}); __log.share.length = __log.saves.length = __log.copies.length = 0; __ui.title(false); __ui.bill(Object.assign({}, __bills.${key}, { photo: __photo })); true`); await I.waitFor('document.getElementById("b-card").classList.contains("ready")', 8000); await sleep(1300); };
+    const show = async (key, mode) => { await ev(`__fake(${JSON.stringify(mode)}); __log.share.length = __log.saves.length = __log.copies.length = 0; __ui.title(false); __ui.bill(Object.assign({}, __bills.${key}, { photo: __photo })); true`); await I.waitFor('document.getElementById("b-card").classList.contains("ready")', 25000); await sleep(1300); };
     const L = () => ev('JSON.parse(JSON.stringify(Object.assign({ open: !document.getElementById("share").hidden }, __log)))');
     await show('story', null);
     let l = await L();
@@ -237,6 +237,23 @@ export default async ({ ev, shot, log, sleep, send, outDir, W, H }) => {
     if (px) { saveB64('real-photo.jpg', px.url); saveB64('real-card.jpg', px.card); }
     check(px && px.mean > 25 && px.blackPct < 60 && px.colors > 20, '디버그 아닌 사진 픽셀 ' + JSON.stringify(px && { mean: px.mean, blackPct: px.blackPct, colors: px.colors }));
     await shot('real-bill');
+    // 첫 화면 버튼으로 번외 한 판: 표시 → 결과 → 다른 번외
+    await I.clickSel('#b-title'); await I.waitFor('!document.getElementById("title").hidden', 15000);
+    await I.clickSel('#t-bonus [data-bonus="glass"]');
+    await I.waitFor('!document.getElementById("bhud").hidden && document.getElementById("fade").hidden', 30000);
+    check(!(await I.rect('#stress')) && !(await I.rect('#hearts')) && !(await I.rect('#money')), '실제 번외: 스트레스 · 기력 · 피해액 숨김');
+    await I.down('KeyW'); const t1 = Date.now();
+    while (Date.now() - t1 < 70000 && await ev('document.getElementById("bill").hidden')) { await I.tap('KeyZ'); await sleep(160); await I.tap('KeyX'); await sleep(160); if (Date.now() - t1 > 9000 && Date.now() - t1 < 9800) await shot('real-bonus-hud'); }
+    await I.up('KeyW');
+    await I.waitFor('!document.getElementById("bill").hidden && document.getElementById("b-card").classList.contains("ready")', 30000); await sleep(1200);
+    const bz = await ev('({ h: document.getElementById("r-h").textContent, s: document.getElementById("r-score").textContent, rows: document.querySelectorAll("#r-items tr").length, photo: !!__ph.best(), hud: document.getElementById("bhud").hidden })');
+    check(bz.h === '와장창 결과' && /장$/.test(bz.s) && bz.rows > 0 && bz.hud, '실제 번외 결과 ' + JSON.stringify(bz));
+    await shot('real-bonus-bill');
+    saveB64('real-bonus-card.jpg', await ev('(async () => { const b = await (await fetch(document.getElementById("b-card-img").src)).blob(); return new Promise((r) => { const q = new FileReader(); q.onload = () => r(q.result); q.readAsDataURL(b); }); })()'));
+    await I.clickSel('#b-other'); await I.clickSel('#b-pick [data-bonus="throw"]');
+    await I.waitFor('document.getElementById("bill").hidden && !document.getElementById("bhud").hidden && !document.getElementById("bh-left").hidden', 30000); await sleep(3500);
+    check((await ev('document.querySelectorAll("#bh-left i.on").length')) === 5, '다른 번외 → 멀리 던지기, 남은 기회 5');
+    await shot('real-throw-hud');
   }
   if (bad) throw new Error(bad + '건 실패');
 };

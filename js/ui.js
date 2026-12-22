@@ -465,6 +465,7 @@ function cardData(d) {
   const b = d.mode === 'bonus' ? d.bonus || {} : null;
   const items = b ? (b.lines || []).map((l) => [String(l[0] == null ? '' : l[0]), String(l[1] == null ? '' : l[1])])
     : [...(d.items || []), ...(d.people || [])].sort((x, y) => y.amount - x.amount).map((it) => [it.name + (it.count > 1 ? ` ×${it.count}` : ''), fmt(it.amount) + '원']);
+  if (b && b.unit === 'm' && items.length > 3) items.sort((x, y) => (parseFloat(y[1]) || 0) - (parseFloat(x[1]) || 0)); // 던지기: 멀리 간 순서로 셋
   const best = b ? b.isBest : d.isBest;
   return {
     photo: d.photo,
