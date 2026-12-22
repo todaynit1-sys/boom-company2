@@ -82,13 +82,13 @@ export default async ({ ev, shot, log, sleep, send, outDir, W, H }) => {
 
   // ---------------------------------------------------------------- (b-1) 그리기 버퍼를 남기지 않는 WebGL 캔버스에서 찍기
   const GLT = `(async () => {
-    const P = __ph, c = document.createElement('canvas'); c.width = 1600; c.height = 900; c.style.cssText = 'position:fixed;left:0;top:0;width:64px;height:36px;z-index:99'; document.body.appendChild(c);
+    const P = await import('/js/photo.js?iso=1'), c = document.createElement('canvas'); c.width = 1600; c.height = 900; c.style.cssText = 'position:fixed;left:0;top:0;width:64px;height:36px;z-index:99'; document.body.appendChild(c);
     const gl = c.getContext('webgl2', { preserveDrawingBuffer: false }); const raf = () => new Promise((r) => requestAnimationFrame(r));
     const paint = () => { gl.disable(gl.SCISSOR_TEST); gl.clearColor(0.9, 0.2, 0.1, 1); gl.clear(gl.COLOR_BUFFER_BIT); gl.enable(gl.SCISSOR_TEST); gl.scissor(400, 200, 500, 400); gl.clearColor(0.1, 0.8, 0.3, 1); gl.clear(gl.COLOR_BUFFER_BIT); };
     const wait = async (ms, draw) => { const t0 = performance.now(); while (performance.now() - t0 < ms) { await raf(); if (draw) { paint(); P.afterRender(c); } else P.afterRender(c); } };
     const out = { attr: gl.getContextAttributes().preserveDrawingBuffer };
     P.reset(); out.none = P.best();
-    P.note('small', 1); await wait(120, true); out.early = P.info().has; await wait(500, true); out.first = P.info(); out.url = P.best(); out.same = P.best() === out.url;
+    P.note('small', 1); { const t0 = performance.now(); while (!P.info().has && performance.now() - t0 < 3000) { await raf(); paint(); P.afterRender(c); } out.delay = Math.round(performance.now() - t0); } out.first = P.info(); out.url = P.best(); out.same = P.best() === out.url;
     P.note('lighter', 0.5); await wait(400, true); out.lighter = P.info().kind;
     P.note('big', 5); P.note('mid', 3); await wait(900, true); out.big = P.info().kind;
     P.reset(); await raf(); paint(); await raf(); await raf(); P.note('late', 1); await wait(500, false); out.late = P.info().has; out.lateUrl = P.best();
@@ -99,7 +99,7 @@ export default async ({ ev, shot, log, sleep, send, outDir, W, H }) => {
   if (run('photo')) {
     const o = await ev(GLT);
     check(o.attr === false && o.none === null, '버퍼를 남기지 않는 캔버스, 사건이 없으면 null');
-    check(!o.early && o.first.has && o.first.w === 960 && o.first.h === 540, '0.12초에는 아직 · 그 뒤 960x540 으로 찍음 ' + JSON.stringify(o.first));
+    check(o.delay >= 200 && o.delay < 1500 && o.first.has && o.first.w === 960 && o.first.h === 540, `사건 뒤 ${o.delay}ms 에 960x540 으로 찍음 ` + JSON.stringify(o.first));
     check(/^data:image\/jpeg/.test(o.url || '') && o.same, '그린 직후 복사 → 그림이 있음, JPEG 은 한 번만');
     check(o.lighter === 'small' && o.big === 'big', `가벼운 사건은 무시, 무거운 사건은 바꿈 (${o.lighter} → ${o.big})`);
     log('다음 프레임에 늦게 복사하면:', o.lateUrl === null ? '까맣다 (버림)' : '그림이 남아 있다 (이 브라우저)');
@@ -109,11 +109,12 @@ export default async ({ ev, shot, log, sleep, send, outDir, W, H }) => {
     const perf = await ev(`(async () => {
       __ppg.step(1); // (여기부터 게임이 스스로 그리지 않는다: 순수하게 복사만 잰다)
       const flush = document.createElement('canvas'); flush.width = flush.height = 1; const fx = flush.getContext('2d', { willReadFrequently: true });
-      const P = __ph, c = document.getElementById('cv'), sync = () => { fx.drawImage(c, 0, 0, 1, 1); fx.getImageData(0, 0, 1, 1); }; P.reset(); let t = performance.now(); for (let i = 0; i < 1e5; i++) P.afterRender(c); const idle = (performance.now() - t) / 1e5;
-      const cost = []; for (let k = 1; k <= 6; k++) { P.note('p', k); await new Promise((r) => setTimeout(r, 560)); await new Promise((r) => requestAnimationFrame(r)); sync(); t = performance.now(); P.afterRender(c); cost.push(+(performance.now() - t).toFixed(2)); }
-      t = performance.now(); P.best(); const jpeg = +(performance.now() - t).toFixed(1); P.reset(); return { idleUs: +(idle * 1000).toFixed(3), cost, jpeg, cv: c.width + 'x' + c.height };
+      const P = await import('/js/photo.js?iso=1'), c = document.getElementById('cv'), sync = () => { fx.drawImage(c, 0, 0, 1, 1); fx.getImageData(0, 0, 1, 1); }; P.reset(); let t = performance.now(); for (let i = 0; i < 1e5; i++) P.afterRender(c); const idle = (performance.now() - t) / 1e5;
+      const cost = []; for (let k = 1; k <= 6; k++) { sync(); P.note('p', k); await new Promise((r) => setTimeout(r, 560)); await new Promise((r) => requestAnimationFrame(r)); t = performance.now(); P.afterRender(c); cost.push(+(performance.now() - t).toFixed(2)); }
+      const inf = P.info(); t = performance.now(); const got = P.best(); const jpeg = +(performance.now() - t).toFixed(1); P.reset(); return { inf, got: got && got.length, idleUs: +(idle * 1000).toFixed(3), cost, jpeg, cv: c.width + 'x' + c.height };
     })()`);
-    log('부담: 평소 프레임', perf.idleUs, 'µs · 복사 ms', JSON.stringify(perf.cost), '· 판 끝 JPEG ms', perf.jpeg, '· 화면', perf.cv);
+    log('부담: 평소 프레임', perf.idleUs, 'µs · 복사 ms', JSON.stringify(perf.cost), '· 판 끝 JPEG ms', perf.jpeg, '· 화면', perf.cv, JSON.stringify(perf.inf), perf.got);
+    check(perf.inf.kind === 'p' && perf.inf.weight === 6 && perf.got > 5000, '재는 동안 실제로 여섯 번 복사했다');
     check(perf.idleUs < 5, '평소 프레임 비용은 0에 가깝다');
   }
 

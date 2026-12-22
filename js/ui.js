@@ -929,6 +929,8 @@ export const ui = {
     popIdx = (popIdx + 1) % pops.length;
     if (p.a) p.a.cancel();
     const a = Math.round(Number(amount) || 0);
+    // 큰 사건(main 이 photo.note 로 알림, 50~)이 없던 판에도 명장면이 남게: 화면에 뜬 가장 큰 금액을 가볍게(20~40) 알린다
+    if (a >= 10000) photo.note('money', Math.min(40, 5 * Math.log10(a)));
     p.s.textContent = (a >= 0 ? '+' : '') + (label ? label + ' ' : '') + fmt(a) + '원'; // "+치료비 20,000원"
     const tier = a >= 200000 ? 3 : a >= 50000 ? 2 : a >= 10000 ? 1 : 0;
     p.w.classList.toggle('huge', tier >= 2);
