@@ -107,6 +107,8 @@ export default async ({ ev, shot, log, step, sleep, send }) => {
   }
   // ---------------- 새는 것
   if (only.includes('leak')) {
+  // 표정 그림(chars.js FACE_TEX)은 처음 나온 표정마다 한 장씩 생겨 남는 캐시라 (종류만큼에서 멈춘다) 그 수만큼은 빼고 본다
+  await ev(`(() => { window.__faces = 0; const o = Map.prototype.set; Map.prototype.set = function (k, v) { if (v && v.isTexture && /^(normal|smile|endure|rage|relief|scared|smug|sleepy|shock|ko|dizzy)B?F?$/.test(k)) window.__faces++; return o.call(this, k, v); }; return 1; })()`);
   const mem = [];
   for (let k = 0; k < 6; k++) {
     await begin(); await step(150, 50);
@@ -116,8 +118,9 @@ export default async ({ ev, shot, log, step, sleep, send }) => {
     await ev('document.getElementById("b-title").click()'); await step(6);
     const r = await J('__ppg.info()'); mem.push([r.geometries, r.textures]);
   }
+  const faces = await ev('window.__faces');
   log('지오메트리 · 텍스처', JSON.stringify(mem));
-  expect(mem[5][0] - mem[1][0] <= 3 && mem[5][1] - mem[1][1] <= 2, `되풀이해도 안 늘어남 (${mem[1]} → ${mem[5]})`);
+  expect(mem[5][0] - mem[1][0] <= 3 && mem[5][1] - mem[1][1] <= faces, `되풀이해도 안 늘어남 (${mem[1]} → ${mem[5]}, 새 표정 그림 ${faces}장까지 허용)`);
   mark('새는 것 끝');
   }
   const errs = await J('__ppg.errors'); expect(!errs.length, '오류 0 ' + errs.join('|').slice(0, 300));
