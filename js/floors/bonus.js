@@ -112,7 +112,7 @@ export const bonusThrow = {
     line.rotation.x = -PI / 2; line.position.y = 0.03; line.visible = false; ctx.add(line, { decor: false }); ctx.dispose(lg); A.bestLine = line;
     const s = new THREE.Shape(); s.moveTo(-0.13, 1.0); s.lineTo(-0.13, 2.1); s.lineTo(-0.42, 2.1); s.lineTo(0, 2.75); s.lineTo(0.42, 2.1); s.lineTo(0.13, 2.1); s.lineTo(0.13, 1.0);
     const ag = new THREE.ShapeGeometry(s); ag.rotateX(PI / 2); // (+z 를 본다)
-    const arrow = new THREE.Mesh(ag, basic(THREE, 'arrow', '#ff5a1f')); arrow.material.side = THREE.DoubleSide; arrow.position.y = 0.05; arrow.visible = false;
+    const arrow = new THREE.Mesh(ag, basic(THREE, 'arrow', '#ff5a1f')); arrow.material.side = THREE.DoubleSide; arrow.material.opacity = 1; arrow.renderOrder = 1; arrow.position.y = 0.05; arrow.visible = false;
     ctx.add(arrow, { decor: false }); ctx.dispose(ag); A.arrow = arrow;
     const cg = new THREE.RingGeometry(2.35, 6.2, 24, 1, PI / 2 - 0.42, 0.84), cone = new THREE.Mesh(cg, basic(THREE, 'cone', '#1fb866'));
     cone.rotation.x = -PI / 2; cone.position.y = 0.035; cone.visible = false; ctx.add(cone, { decor: false }); ctx.dispose(cg); A.cone = cone;

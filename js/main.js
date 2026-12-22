@@ -2331,7 +2331,7 @@ function showBill() {
       if (total > (save.best.story || 0)) save.best.story = total;
     }
     const unlocked = !fail && n < LEVEL_N && !wasOpen && levelOpen(n + 1);
-    lv = { n, title: STORY[L.scene].info.title, goal: L.goal, fail, stars, got, newStars: !fail && stars > sv.stars, hasNext: n < LEVEL_N, nextOpen: n < LEVEL_N && levelOpen(n + 1), unlocked, last: n === LEVEL_N, diff: diffName(), kos };
+    lv = { n, title: STORY[L.scene].info.title, goal: L.goal, fail, stars, got, newStars: !fail && stars > sv.stars, hasNext: n < LEVEL_N, nextOpen: n < LEVEL_N && levelOpen(n + 1), unlocked, last: n === LEVEL_N, diff: bo ? null : diffName(), kos };
   } else if (G.mode === 'bonus') {
     bo = bonus.result(); bonus.stop();
     const key = 'bonus_' + bo.id;
@@ -2365,7 +2365,7 @@ function showBill() {
   const relief = clamp(100 - G.stress, 0, 100);
   after(0.3, () => {
     ui.hud(false);
-    ui.bill({ bonus: bo, photo: photo.best(), mode: G.mode, company: G.custom ? '내 맵 만들기' : '(주)가족같은회사', custom: G.custom ? G.custom.name : null, items, people, total, best: prev, isBest, relief, title, comment, meta, who: (ui.names && ui.names.me) || '', diff: diffName(), level: lv });
+    ui.bill({ bonus: bo, photo: photo.best(), mode: G.mode, company: G.custom ? '내 맵 만들기' : '(주)가족같은회사', custom: G.custom ? G.custom.name : null, items, people, total, best: prev, isBest, relief, title, comment, meta, who: (ui.names && ui.names.me) || '', diff: bo ? null : diffName(), level: lv });
     audio.music('bill');
     after(0.5, () => sfx('stamp', { vol: 0.8 }));
     after(0.9, () => sfx(lv && lv.fail ? 'sigh' : isBest || (lv && lv.newStars) ? 'newRecord' : 'fanfare', { vol: 0.7 }));

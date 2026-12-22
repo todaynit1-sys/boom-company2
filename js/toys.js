@@ -919,10 +919,23 @@ export function createToys(api) {
     });
     return L.length;
   }
+  // 번외 와장창의 얇은 유리: 벽을 따라 달리며 비스듬히 쳐도 앞쪽 손 닿는 가장 가까운 칸이 한 방에 깨진다
+  function punchFrag(S, f) {
+    let best = null, bs = 1e9;
+    for (const W of S.F.windows) for (const b of W.bays) {
+      if (!b.intact) continue;
+      const z = W.axis === 'z', a = clamp(z ? P.pos.x + f.x * 0.5 : P.pos.z + f.z * 0.5, b.a0 + 0.1, b.a1 - 0.1);
+      const dx = (z ? a : W.at) - P.pos.x, dz = (z ? W.at : a) - P.pos.z, d = Math.hypot(dx, dz) || 1e-3, dot = (dx * f.x + dz * f.z) / d;
+      if (d > 1.6 || (dot < 0.1 && d > 0.5) || dot < -0.3) continue;
+      const s = d - dot * 0.7; if (s < bs) { bs = s; best = { W, b, dir: V(dx / d, 0, dz / d) }; }
+    }
+    return best ? breakBay(S, best.W, best.b, { dir: best.dir, big: true }) : false;
+  }
   // 주먹 = 금 (금 간 칸이면 와장창), 발차기 = 한 방에 와장창
   function punchWindow(range = 1.25, kind = 'punch') {
     const S = G.S; if (!S || !S.F.windows.length) return false;
     const f = fwd();
+    if (S.F.windows[0].frag) return punchFrag(S, f);
     for (const W of S.F.windows) {
       const c = W.axis === 'z' ? P.pos.z : P.pos.x, sd = W.inner ? (c < W.at ? 1 : -1) : W.side; // (방 안 칸막이는 선 쪽에서 본다)
       const dist = (W.at - c) * sd; // positive = window ahead on the outside side
@@ -930,7 +943,7 @@ export function createToys(api) {
       if (dist < 0 || dist > range || facing < 0.45) continue;
       const bay = bayAt(W, P.pos.x + f.x * dist, P.pos.z + f.z * dist);
       if (bay && bay.intact) {
-        if (kind === 'kick' || W.frag) breakBay(S, W, bay, { dir: f.clone(), big: true });
+        if (kind === 'kick') breakBay(S, W, bay, { dir: f.clone(), big: true });
         else crackBay(S, W, bay, { dir: f.clone() });
         return true;
       }

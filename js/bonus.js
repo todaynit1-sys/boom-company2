@@ -255,7 +255,7 @@ export function createBonus(D) {
     if (aim) {
       A.arrow.position.set(P.pos.x, 0.05, P.pos.z); A.arrow.rotation.y = P.yaw; A.arrow.scale.set(1.1 + (spin ? B.k * 0.5 : 0), 1, 1.15 + (spin ? B.k * 0.45 : 0));
       A.cone.position.set(P.pos.x, 0.035, P.pos.z);
-      const hot = Math.abs(wrap(P.yaw - PI)) < 0.6; A.cone.material.opacity = spin ? (hot ? 0.95 : 0.4) : 0.35;
+      const hot = Math.abs(wrap(P.yaw - PI)) < 0.6; A.cone.material.opacity = spin ? (hot ? 1 : 0.6) : 0.7;
     }
     if (B.phase === 'spin' && !D.grab.holding()) phase('ready'); // (멈춤 등으로 손에서 놓침)
     if (B.phase === 'fly') {
