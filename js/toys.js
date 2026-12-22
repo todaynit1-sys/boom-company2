@@ -813,7 +813,7 @@ export function createToys(api) {
   // 칸의 물리 몸 빼기: 기억해 둔 몸 + (혹시 남은) 같은 자리 · 같은 크기의 정적 상자까지 — "보이지 않는 유리"가 남지 않게
   function unbody(S, W, bay) {
     const w = S.phys.world;
-    if (bay.body) { w.removeBody(bay.body); bay.body = null; }
+    if (bay.body) { bay.body0 = bay.body; w.removeBody(bay.body); bay.body = null; }
     const y = (W.y0 + W.y1) / 2;
     for (let i = w.bodies.length - 1; i >= 0; i--) {
       const b = w.bodies[i], sh = b.shapes[0];
@@ -838,7 +838,7 @@ export function createToys(api) {
       W.crack.visible = true;
     }
     const n = outN(W);
-    fx.shards(_cp, Math.max(2, Math.round(6 * fxK())), 1.1, n.multiplyScalar(-0.6), 0.02, { plane: W, life: 1.4 });
+    fx.shards(_cp, Math.max(2, Math.round(6 * fxK())), 1.6, n.multiplyScalar(-0.6), 0.032, { plane: W.inner ? null : W, life: 1.4, glint: calm() ? 1.6 : 2.8 });
     fx.sparks(_cp, calm() ? 2 : 5, 2);
     sfx('hitGlass', { vol: rnd(0.75, 0.95) * (o.vol || 1), pitch: rnd(1.05, 1.35) });
     if (!o.quiet) G.shake = Math.max(G.shake, calm() ? 0.06 : 0.2);
@@ -866,10 +866,12 @@ export function createToys(api) {
     const box = W.axis === 'z' ? [L * 0.42, h * 0.4, 0.03] : [0.03, h * 0.4, L * 0.42];
     const inw = n.clone().multiplyScalar(-0.9);
     if (W.glass !== false) {
-      fx.shards(c, Math.round(30 * k), 2.6, dOut, 0.085, { plane: W, life: 3, box, up: 0.45, spread: 0.6 });      // 바깥으로 와장창
-      fx.shards(c, Math.round(7 * k), 1.7, dOut, 0.17, { plane: W, life: 3, box, up: 0.35, spread: 0.45 });     // 큰 판 조각
-      fx.shards(c, Math.round(20 * k), 1.35, inw, 0.08, { plane: W, life: 4.2, box, up: 0.25, spread: 0.6 }); // 안쪽 바닥으로 우수수
-      fx.shards(c, Math.round(18 * k), 1.9, dOut.clone().multiplyScalar(0.4), 0.02, { plane: W, life: 1.5, box, up: 0.9, spread: 1.3 }); // 반짝이 가루
+      // 크고 넓게 · 번쩍번쩍 (차분 모드: 덜 튀고 덜 반짝인다). 방 안 칸막이(W.inner)는 양쪽 다 바닥이 있다
+      const q = calm() ? 0.7 : 1, glint = calm() ? 1.6 : 3.4, plane = W.inner ? null : W;
+      fx.shards(c, Math.round(30 * k), 3.9 * q, dOut, 0.13, { plane, life: 3, box, up: 0.55, spread: 0.75, glint });      // 바깥으로 와장창
+      fx.shards(c, Math.round(11 * k), 2.9 * q, dOut, 0.27, { plane, life: 3.2, box, up: 0.5, spread: 0.6, glint });     // 큰 판 조각
+      fx.shards(c, Math.round(20 * k), 2.6 * q, inw, 0.115, { plane, life: 4.2, box, up: 0.4, spread: 0.75, glint }); // 안쪽 바닥으로 우수수
+      fx.shards(c, Math.round(20 * k), 3.0 * q, dOut.clone().multiplyScalar(0.4), 0.032, { plane, life: 1.6, box, up: 0.9, spread: 1.3, glint: glint * 1.3 }); // 반짝이 가루
     }
     fx.sparks(c, calm() ? 3 : 8, 3.2, dOut);
     if (!o.chained && fx.impact) fx.impact(c, o.big ? 1.6 : 1.25, !calm()); // 맞은 자리 번쩍 + 만화 효과선 (연달아 깨지는 칸은 생략)
@@ -889,6 +891,15 @@ export function createToys(api) {
       if (nb.crack) { if (Math.random() < 0.35) after(rnd(0.08, 0.16), () => { if (G.S === S) breakBay(S, W, nb, { chained: true, depth: depth + 1, dir: o.dir, vol: 0.7 }); }); }
       else if (Math.random() < 0.45) after(rnd(0.05, 0.12), () => { if (G.S === S) crackBay(S, W, nb, { quiet: true, vol: 0.55 }); });
     }
+    return true;
+  }
+  // 새 유리 끼우기 (번외 와장창): k = 0 … 1, 위에서 드르륵 내려와 1 이면 다 끼워진다 (떼어 둔 물리 몸을 다시 넣는다)
+  function restoreBay(S, W, bay, k = 1) {
+    if (bay.intact) return false;
+    W.im.setMatrixAt(bay.i, _m4.makeTranslation(bay.x, (W.y0 + W.y1) / 2 + (1 - k) * (W.y1 - W.y0), bay.z)); W.im.instanceMatrix.needsUpdate = true;
+    if (k < 1) return true;
+    bay.intact = true; bay.crack = 0;
+    if (bay.body0) { bay.body = bay.body0; S.phys.world.addBody(bay.body); }
     return true;
   }
   function bayAt(W, x, z) { const a = W.axis === 'z' ? x : z; return W.bays.find((b) => a >= b.a0 && a < b.a1) || null; }
@@ -913,12 +924,13 @@ export function createToys(api) {
     const S = G.S; if (!S || !S.F.windows.length) return false;
     const f = fwd();
     for (const W of S.F.windows) {
-      const c = W.axis === 'z' ? P.pos.z : P.pos.x, dist = (W.at - c) * W.side; // positive = window ahead on the outside side
-      const facing = (W.axis === 'z' ? f.z : f.x) * W.side;
+      const c = W.axis === 'z' ? P.pos.z : P.pos.x, sd = W.inner ? (c < W.at ? 1 : -1) : W.side; // (방 안 칸막이는 선 쪽에서 본다)
+      const dist = (W.at - c) * sd; // positive = window ahead on the outside side
+      const facing = (W.axis === 'z' ? f.z : f.x) * sd;
       if (dist < 0 || dist > range || facing < 0.45) continue;
       const bay = bayAt(W, P.pos.x + f.x * dist, P.pos.z + f.z * dist);
       if (bay && bay.intact) {
-        if (kind === 'kick') breakBay(S, W, bay, { dir: f.clone(), big: true });
+        if (kind === 'kick' || W.frag) breakBay(S, W, bay, { dir: f.clone(), big: true });
         else crackBay(S, W, bay, { dir: f.clone() });
         return true;
       }
@@ -933,9 +945,9 @@ export function createToys(api) {
         if (r.removed || r.held || r.fixed || r.energized < t) continue;
         const v = r.body.velocity, p = r.body.position;
         for (const W of F.windows) {
-          const vn = (W.axis === 'z' ? v.z : v.x) * W.side;
+          const vw = W.axis === 'z' ? v.z : v.x, sd = W.inner ? (vw < 0 ? -1 : 1) : W.side, vn = vw * sd;
           if (vn < 1.6) continue;
-          const d = ((W.axis === 'z' ? p.z : p.x) - W.at) * W.side; // < 0 inside
+          const d = ((W.axis === 'z' ? p.z : p.x) - W.at) * sd; // < 0 inside
           if (d < -0.25 - vn * dt * 2 - Math.max(r.hx, r.hz) || d > 0.1) continue;
           if (p.y < W.y0 - 0.1 || p.y > W.y1 + 0.2) continue;
           const bay = bayAt(W, p.x, p.z);
@@ -1019,7 +1031,7 @@ export function createToys(api) {
 
   return {
     T, candidate, heldText, isWeapon, mount, dismount, updateRide, riding: () => !!T.ride, attack, special, update,
-    afterHit, onDestroy, punchWindow, triggerAlarm, breakBay, crackBay, breakRow, onFloorLeave, reset, state, prep, setState,
+    afterHit, onDestroy, punchWindow, triggerAlarm, restoreBay, breakBay, crackBay, breakRow, onFloorLeave, reset, state, prep, setState,
     sprayPush: () => T.sprayV,
   };
 }

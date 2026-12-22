@@ -34,12 +34,12 @@ export function createFx(scene) {
   let sIdx = 0;
 
   // ---------------- glass shards: thin spinning plates whose brightness flickers with their spin (glints; >1 → bloom)
-  const HN = 360; // (창 한 줄이 연달아 깨져도: 칸마다 ≈ 50 조각 · 가루)
+  const HN = 480; // (창 한 줄이 연달아 깨져도: 칸마다 ≈ 50 ~ 80 조각 · 가루)
   const hGeo = new THREE.TetrahedronGeometry(1, 0); hGeo.scale(1, 0.12, 0.7);
   const hMesh = new THREE.InstancedMesh(hGeo, new THREE.MeshBasicMaterial({ color: '#ffffff', toneMapped: false, transparent: true, opacity: 0.85, depthWrite: false }), HN);
   hMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage); hMesh.frustumCulled = false; hMesh.castShadow = false;
   const H = [];
-  for (let i = 0; i < HN; i++) { H.push({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: 0.05, life: 0, max: 2.4, ph: 0, rest: false, pl: null }); hMesh.setMatrixAt(i, _m); hMesh.setColorAt(i, _c.set('#cfeefa')); }
+  for (let i = 0; i < HN; i++) { H.push({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), q: new THREE.Quaternion(), w: new THREE.Vector3(), s: 0.05, life: 0, max: 2.4, ph: 0, rest: false, pl: null, g: 1.9 }); hMesh.setMatrixAt(i, _m); hMesh.setColorAt(i, _c.set('#cfeefa')); }
   root.add(hMesh);
   let hIdx = 0;
 
@@ -212,13 +212,14 @@ export function createFx(scene) {
     },
     // glass: glinting shards
     // o (선택): { life: 머무는 시간(초), plane: { axis, at, side } — 이 면 바깥(건물 밖)으로 나간 조각은 바닥 없이 떨어진다,
+    //            glint: 반짝임 세기 (기본 1.9),
     //            up · spread: 위 · 옆으로 튀는 정도 배수, box: [반폭 x, 반높이 y, 반폭 z] 처음 흩어 놓는 범위 }
     shards(pos, n = 12, power = 2.6, dir = null, size = 0.05, o = null) {
       const up = o && o.up != null ? o.up : 1, spread = o && o.spread != null ? o.spread : 1, bx = o && o.box;
       for (let k = 0; k < n; k++) {
         const h = H[hIdx]; hIdx = (hIdx + 1) % HN;
         h.on = true; h.rest = false; h.life = 0; h.ph = rnd(0, 6);
-        h.max = o && o.life ? o.life * rnd(0.8, 1.2) : 2.4; h.pl = (o && o.plane) || null;
+        h.max = o && o.life ? o.life * rnd(0.8, 1.2) : 2.4; h.pl = (o && o.plane) || null; h.g = (o && o.glint) || 1.9;
         if (bx) h.p.set(pos.x + rnd(-bx[0], bx[0]), pos.y + rnd(-bx[1], bx[1]), pos.z + rnd(-bx[2], bx[2]));
         else h.p.set(pos.x + rnd(-0.12, 0.12), pos.y + rnd(-0.1, 0.2), pos.z + rnd(-0.12, 0.12));
         h.v.set(rnd(-1, 1) * power * spread, rnd(0.6, 1.5) * power * up, rnd(-1, 1) * power * spread);
@@ -397,7 +398,7 @@ export function createFx(scene) {
           h.ph += dt * (6 + Math.abs(h.w.x));
         }
         // glint: brightness flickers with the spin; resting shards twinkle slowly
-        const g = h.rest ? 0.75 + 0.5 * Math.max(0, Math.sin(t * 3 + i)) : 0.6 + 1.9 * Math.pow(Math.max(0, Math.sin(h.ph)), 6);
+        const g = h.rest ? 0.75 + 0.5 * Math.max(0, Math.sin(t * 3 + i)) : 0.6 + h.g * Math.pow(Math.max(0, Math.sin(h.ph)), 6);
         hMesh.setColorAt(i, _c.setRGB(0.78 * g, 0.92 * g, 1.0 * g)); colH = true;
         const k = h.life > h.max - 0.5 ? Math.max(0, (h.max - h.life) / 0.5) : 1;
         _s.set(h.s * k, h.s * k, h.s * k);
