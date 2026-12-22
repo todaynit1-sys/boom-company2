@@ -179,7 +179,7 @@ export async function card(data) {
     g.drawImage(im, (iw - sw) / 2, (ih - sh) * 0.5, sw, sh, 0, 0, CW, PH);
     logo(g, 44, 142, 104);
   } else {
-    drawBurst(g, CW, PH);
+    g.save(); g.beginPath(); g.rect(0, 0, CW, PH); g.clip(); drawBurst(g, CW, PH); g.restore();
     const s = 172; logo(g, (CW - logoW(g, s)) / 2, PH * 0.52 + 72, s, -0.06);
   }
   g.fillStyle = YEL; g.fillRect(0, PH, CW, 10);
@@ -216,6 +216,7 @@ export async function card(data) {
   const area = Y + H - y, lh = 44;
   let ty = y + area / 2 - (left.length - 1) * lh / 2 + 11;
   for (const [k, v] of left) { const kw = fit(g, k, L, ty, 150, 28, { color: '#8a867b' }); fit(g, v, L + Math.max(kw, 118) + 18, ty, IW * 0.32, 32, { weight: 900, min: 24 }); ty += lh; }
+  if (!st && !left.length) fit(g, '참다 참다 터지는 하루', CW / 2, y + area / 2 + 16, IW, 44, { font: HEAD, weight: 400, align: 'center', color: '#b9b2a0' });
   if (st) stamp(g, st, left.length ? R - 190 : CW / 2, y + area / 2 + 2, left.length ? 300 : 620);
 
   // 맨 아래: 게임 이름 · 주소

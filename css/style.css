@@ -572,6 +572,8 @@ button.mbtn:active { transform: scale(.98); }
 .r-score { margin: 0 0 12px; padding: 4px 0 14px; text-align: center; font-family: var(--head-font); font-size: 52px; line-height: 1.05; color: #d92335; border-bottom: 2px dashed #cfcabb; overflow-wrap: anywhere; }
 #bill.bonus .r-total, #bill.bonus .r-relief { display: none; }
 #bill.bonus .r-items td { padding: 7px 0; font-size: 15.5px; }
+#bill.bonus .b-btns:not(.b-pick) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.b-btns .btn { padding-left: 8px; padding-right: 8px; word-break: keep-all; line-height: 1.25; }
 .b-pick .btn { flex-direction: column; min-height: 56px; padding: 4px 10px; }
 .b-pick .btn b { font-family: var(--head-font); font-weight: 400; font-size: 20px; }
 .b-pick .btn small { font-size: 12px; font-weight: 700; color: var(--muted); }
@@ -592,6 +594,8 @@ button.mbtn:active { transform: scale(.98); }
 .s-side h3 { margin: 0; font-family: var(--head-font); font-weight: 400; font-size: 32px; color: var(--yel); }
 .s-side p { margin: 0 0 6px; font-size: 14px; font-weight: 700; line-height: 1.5; color: var(--muted); word-break: keep-all; }
 @media (max-aspect-ratio: 4/5) {
+  .b-foot .b-btns { gap: 8px; }
+  .b-foot .b-btns .btn:not(.primary) { font-size: 14.5px; }
   .s-card { flex-direction: column; gap: 14px; width: min(430px, 100%); }
   #s-img { flex: 0 1 auto; max-height: calc(100dvh - 250px); }
   .s-side { width: 100%; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
@@ -750,7 +754,7 @@ button.mbtn:active { transform: scale(.98); }
   .r-scroll { padding: 14px 18px; }
   .r-h { font-size: 24px; }
   .b-foot { width: 176px; flex-direction: column; justify-content: center; gap: 10px; }
-  .b-foot .b-btns { flex: none; width: 100%; grid-template-columns: 1fr; gap: 8px; }
+  .b-foot .b-btns, #bill.bonus .b-foot .b-btns:not(.b-pick) { flex: none; width: 100%; grid-template-columns: 1fr; gap: 8px; }
   .b-card { width: 78px; }
   .r-score { font-size: 40px; padding-bottom: 10px; margin-bottom: 8px; }
   .b-pick .btn { min-height: 48px; }

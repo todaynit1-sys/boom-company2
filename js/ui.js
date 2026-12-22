@@ -468,7 +468,7 @@ function cardData(d) {
   const best = b ? b.isBest : d.isBest;
   return {
     photo: d.photo,
-    heading: b ? b.name || '번외 게임' : d.custom ? `「${d.custom}」` : '피해 청구서',
+    heading: b ? b.name || '번외 게임' : d.custom ? d.custom : '피해 청구서',
     mode: b ? '번외 게임' : (d.mode === 'story' && d.level ? `레벨 ${d.level.n} ${starText(d.level.stars)}` : modeLabel(d)) + (d.diff ? ` · ${d.diff}` : ''),
     scoreLabel: b ? '기록' : '합계',
     score: b ? scoreText(b.score, b.unit) : fmt(d.total) + '원',
@@ -629,7 +629,7 @@ function bindUI() {
   document.addEventListener('selectstart', (e) => { if (!(e.target.closest && e.target.closest('input,textarea'))) e.preventDefault(); });
 }
 
-const BH = { main: null, sub: null, left: null, t: 0 };
+const BH = { main: null, sub: undefined, left: undefined, t: 0 };
 const THROWS = 5; // 멀리 던지기 기회 수 (점 다섯 개)
 
 /* ================= 공개 API ================= */
@@ -791,7 +791,7 @@ export const ui = {
   // 번외 진행 표시: { id, main 큰 점수, sub 작은 설명, left 남은 기회 } — 매 프레임 불러도 됨. null 이면 끔 (스트레스 · 기력 · 피해액은 번외에서 숨긴다)
   bonusHud(d) {
     const el = E.bhud; if (!el) return;
-    if (!d) { if (!el.hidden) { el.hidden = true; E.hud.classList.remove('bonus'); BH.main = BH.sub = BH.left = null; } return; }
+    if (!d) { if (!el.hidden) { el.hidden = true; E.hud.classList.remove('bonus'); BH.main = null; BH.sub = BH.left = undefined; } return; }
     if (el.hidden) { el.hidden = false; E.hud.classList.add('bonus'); }
     const main = String(d.main == null ? '' : d.main), sub = String(d.sub == null ? '' : d.sub), left = d.left == null || !Number.isFinite(+d.left) ? null : Math.max(0, Math.round(+d.left));
     if (main !== BH.main) {
