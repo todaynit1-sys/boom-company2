@@ -17,6 +17,9 @@ import { createFight } from './fight.js';
 import { createGrab } from './grab.js'; // 잡기 · 던지기 · 메치기 · 빙빙 · 내려찍기
 import { adQRFrame, adQROpen, adQRHooks } from './adqr.js';
 import * as DIFF from './diff.js'; // 난이도 (쉬움 · 보통 · 어려움): koRule, moneyMul, angryMul … (값은 diff.js)
+import { bonusOf, createBonus } from './bonus.js'; // 번외 짧은 게임 3종 (차 뿌수기 · 멀리 던지기 · 와장창)
+import { BONUS_FLOORS, BONUS_FLOOR } from './floors/bonus.js';
+import * as photo from './photo.js'; // 명장면 사진 (자랑 카드)
 import * as LN from './lines.js'; // 말풍선 대사 풀 (테마 · 직업 · 장소별, 셔플 백)
 
 const PI = Math.PI;
@@ -44,6 +47,7 @@ const G = {
 };
 let toys = null; // js/toys.js — created once the game helpers below exist
 let fight = null; // js/fight.js — 반격 · 막기 · 기력 (created with toys)
+let bonus = null; // js/bonus.js — 번외 짧은 게임 (created last)
 let grab = null; // js/grab.js — 사람 잡기 (E) → 던지기 / 메치기 / 빙빙 돌리기 / 내려찍기 (created after fight)
 const save = loadSave();
 // 저장 'ppg.save': { best: { rush, boss, free, story }, days, lv: { '1': { stars, best, clear }, … } }
@@ -53,7 +57,7 @@ function loadSave() {
   try {
     const s = JSON.parse(localStorage.getItem('ppg.save') || 'null');
     if (s && typeof s === 'object') {
-      if (s.best && typeof s.best === 'object') for (const k of Object.keys(s.best)) { const v = Number(s.best[k]); if (v > 0 && isFinite(v)) out.best[k] = Math.round(v); }
+      if (s.best && typeof s.best === 'object') for (const k of Object.keys(s.best)) { const v = Number(s.best[k]); if (v > 0 && isFinite(v)) out.best[k] = k === 'bonus_throw' ? Math.round(v * 10) / 10 : Math.round(v); } // (멀리 던지기는 m, 소수 1자리)
       out.days = Math.max(0, s.days | 0);
       if (s.lv && typeof s.lv === 'object') {
         for (const k of Object.keys(s.lv)) {
@@ -69,7 +73,7 @@ function loadSave() {
 // 난이도 값 (diff.js 가 없거나 깨져도 '보통'처럼)
 function DD() { try { return (DIFF.D && DIFF.D()) || {}; } catch (e) { return {}; } }
 const koRule = () => (DD().koRule === 'retry' ? 'retry' : 'getup');
-const moneyMul = () => { const m = Number(DD().moneyMul); return m > 0 && isFinite(m) ? m : 1; };
+const moneyMul = () => { if (G.mode === 'bonus') return 1; const m = Number(DD().moneyMul); return m > 0 && isFinite(m) ? m : 1; };
 function diffName() { const d = DD(); return d.n || ({ easy: '쉬움', normal: '보통', hard: '어려움' })[d.id] || '보통'; }
 function writeSave() { try { localStorage.setItem('ppg.save', JSON.stringify(save)); } catch (e) { /* ignore */ } }
 function report(e) {
@@ -162,7 +166,7 @@ addEventListener('keyup', (e) => {
   if (c === 'KeyK' || c === 'KeyX') IN.kick = keys.has('KeyK') || keys.has('KeyX');
   if (c === 'KeyE') { IN.interact = false; G.needRelease = false; }
 });
-function clearInput() { keys.clear(); IN.attack = IN.kick = IN.interact = IN.guard = IN.guardTouch = false; IN.drag = false; IN.attackQ = IN.kickQ = IN.jumpQ = IN.specialQ = IN.interactQ = IN.swingQ = 0; G.needRelease = false; }
+function clearInput() { keys.clear(); IN.attack = IN.kick = IN.interact = IN.guard = IN.guardTouch = IN.spinHold = false; IN.drag = false; IN.attackQ = IN.kickQ = IN.jumpQ = IN.specialQ = IN.interactQ = IN.swingQ = 0; G.needRelease = false; }
 addEventListener('blur', clearInput);
 // tab hidden: drop held keys (their keyup never arrives) and pause a running game
 document.addEventListener('visibilitychange', () => { if (document.hidden) { clearInput(); if (playing() && !G.manual) togglePause(true); } });
@@ -200,7 +204,7 @@ function releaseLock() { if (document.pointerLockElement) { IN.releasing = true;
 // 광고 링크를 새 탭으로 열기 직전: 마우스 잠금을 풀고 (돌아왔을 때 커서가 갇혀 있지 않게) 눌린 키를 비우고 잠깐 멈춘다
 adQRHooks({ beforeOpen() { releaseLock(); clearInput(); if (playing() && !G.paused && !G.manual) togglePause(true); if (DEBUG) G.adOpened = (G.adOpened || 0) + 1; } });
 function onAction(name, down) {
-  if (name === 'guard' && !down) { IN.guardTouch = false; return; } // (a release always counts, paused or not)
+  if (name === 'guard' && !down) { IN.guardTouch = false; IN.spinHold = false; return; } // (a release always counts, paused or not)
   if (name === 'kick' && !down) { IN.kick = false; return; }
   if (!playing()) return;
   if (name === 'attack') { IN.attack = down; if (down) IN.attackQ++; }
@@ -210,6 +214,7 @@ function onAction(name, down) {
   else if (name === 'special') { if (down) IN.specialQ++; }
   else if (name === 'guard') {
     // holding someone: the 막기 button reads 돌리기 (no blocking with a person in your hands) = 빙빙 돌려 던지기
+    if (down && bonus && bonus.spinMode()) { IN.spinHold = true; IN.attackQ++; return; } // (번외 멀리 던지기: 누르고 있는 동안 돈다)
     if (down && grab && grab.holding()) { IN.swingQ++; return; }
     IN.guardTouch = !!down;
   }
@@ -445,6 +450,17 @@ function updateCamera(dt, snap = false) {
     camera.position.copy(tc.look).add(off);
     if (portrait) camera.position.addScaledVector(off, 0.35);
     camera.lookAt(tc.look);
+    return;
+  }
+  // 번외 멀리 던지기: 정해진 카메라 (원 뒤 → 날아가는 사람 → 착지 지점)
+  const bc = bonus && G.mode === 'bonus' && G.scene !== 'bill' ? bonus.cam(dt) : null;
+  if (bc) {
+    IN.lookDX = IN.lookDY = 0; if (TOUCH) { ui.look.dx = 0; ui.look.dy = 0; }
+    const tr = Math.min(1, G.shake), k = tr * tr * (isCalm() ? 0.25 : 1) * 0.12, ns = G.rtime * 31;
+    camera.position.set(bc.pos.x + Math.sin(ns * 1.13) * k + FEEL.kick.x, bc.pos.y + Math.sin(ns * 1.37 + 2) * k, bc.pos.z + Math.sin(ns * 0.97 + 4) * k + FEEL.kick.z);
+    camera.lookAt(bc.look);
+    CAM.pos.copy(camera.position); CAM.prev.copy(camera.position);
+    const wf = fov + FEEL.fov; if (Math.abs(camera.fov - wf) > 0.01) { camera.fov = wf; camera.updateProjectionMatrix(); }
     return;
   }
   // look input
@@ -863,6 +879,7 @@ function levelFightLine(L) {
 function applyRunFight(S) {
   if (!S || !fight || S.runFight === G.runId) return;
   S.runFight = G.runId;
+  if (G.mode === 'bonus') { for (const n of S.npcs) { n.fighter = null; n.hothead = false; } return; } // 번외: 아무도 덤비지 않는다
   const L = G.mode === 'story' && G.level ? levelOf(G.level) : null;
   if (!L) return;
   for (const n of S.npcs) {
@@ -882,6 +899,7 @@ function levelCard(n) {
   return { lv: `레벨 ${n} · ${L.fl} · ${diffName()}`, time: inf.time, title: inf.title, sub: inf.sub, goal: `★ 목표 피해액 ${fmt(L.goal)}원 · ${levelFightLine(L)}` };
 }
 function rampTitle() {
+  if (G.mode === 'bonus') return G.bonus ? G.bonus.def.name : '번외 게임';
   if (G.mode === 'free') return '자유 난동';
   if (G.mode === 'boss') return '1분 보스전';
   if (G.mode === 'story' && G.level) return `레벨 ${G.level} · 1분 난동`;
@@ -1338,6 +1356,20 @@ function startRampage() {
   // the yell startles people nearby
   after(0.4, () => alarmAt(P.pos, 5.5));
 }
+// 번외 짧은 게임: 스트레스 · 할 일 · 엘리베이터 없이 규칙만 (3·2·1 과 놀이는 bonus.js)
+function startBonus(b) {
+  G.scene = 'bonus'; phase(''); G.busy = false;
+  G.taskPool = []; G.taskShown = []; ui.tasks([]);
+  G.lastSec = null;
+  objective(null);
+  P.rage = true; setFace('rage'); P.char.setAnim('rageIdle');
+  audio.music(b.id === 'throw' ? 'lobby' : 'rage'); audio.intensity(1);
+  hudRampage();
+  ui.keys(b.id === 'throw' ? [{ k: 'Z 꾹', t: '잡고 돌리기' }, { k: 'Z 놓기', t: '던지기' }]
+    : [{ k: 'WASD', t: '이동' }, { k: 'Z·클릭', t: '때리기' }, { k: 'X', t: '발차기' }]);
+  setStress(100, false);
+  bonus.begin(b.id);
+}
 // 주인공이 쓰러진 횟수 (fight.js 의 flops, 없으면 '쓰러짐' 상태가 켜진 횟수를 직접 센다)
 function playerKos() {
   let f = 0;
@@ -1430,6 +1462,11 @@ function emit(kind, rec = null, n = 1, value = null) {
     if (value != null) { G.counts[k] = Math.max(G.counts[k] || 0, value); fc[k] = Math.max(fc[k] || 0, value); }
     else { G.counts[k] = (G.counts[k] || 0) + n; fc[k] = (fc[k] || 0) + n; }
   }
+  if (kind === 'break' && rec && rec.type === 'window') { // 유리가 1.2초 안에 셋 넘게 이어 깨지면 명장면
+    G.glassRun = G.rtime - (G.glassT || -9) < 1.2 ? (G.glassRun || 0) + 1 : 1; G.glassT = G.rtime;
+    if (G.glassRun === 3) photo.note('glassChain', 55);
+  }
+  if (G.mode === 'bonus' && bonus) { try { bonus.onEmit(kind, rec, value); } catch (e) { report(e); } }
 }
 // 금액은 난이도 보상 배수(moneyMul)를 곱해 쌓는다 — 청구서 줄(addItem)과 합계(addMoney)가 같은 배수.
 // raw = 이미 곱해서 넘어오는 돈 (fight.js 의 딱! 보너스)
@@ -1445,7 +1482,7 @@ function addMoney(amt, worldPos, quiet = false, charge = false, label = null, ra
   ui.money(G.money, G.rampage || G.mode !== 'story' ? '피해 총액' : '피해액');
   if (worldPos) { const s = toScreen(worldPos); if (s) ui.moneyPop(s.x, s.y, amt, G.combo, label); }
   if (!quiet) G.payAcc = (G.payAcc || 0) + amt; // one cha-ching per tick, sized by the tick's total (payCue)
-  if (charge) G.special = Math.min(1, G.special + base / 380000);
+  if (charge && G.mode !== 'bonus') G.special = Math.min(1, G.special + base / 380000);
   if (G.special >= 1 && !G.specialReadyShown) { G.specialReadyShown = true; sfx('specialReady', { vol: 0.8 }); ui.toast(TOUCH ? '필살기 준비 완료!' : 'Q 필살기 준비 완료!', 1600); }
   ui.special(G.special);
   // stress drains as damage accumulates (that is the relief)
@@ -1461,6 +1498,7 @@ function payCue() {
   else sfx('coin', { vol: 0.45, pitch: 1 + Math.min(G.combo, 16) * 0.045 });
 }
 function alarmAt(pos, rad = 9) {
+  if (G.mode === 'bonus') return; // (번외: 줄 선 동료 · 구경꾼은 놀라 달아나지 않는다)
   const ctx = npcCtx();
   for (const n of G.S.npcs) if (!n.gone && n.pos.distanceTo(pos) < rad) n.alarm(ctx, pos);
 }
@@ -1582,7 +1620,7 @@ function destroyRec(rec, dir, { flip = false, charge = false } = {}) {
     try { keepLook = toys.onDestroy(rec); } catch (e) { report(e); }
     floorHook(G.S, 'onDestroy', rec);
     try { breakLine(rec); } catch (e) { report(e); }
-    if (BIG_MOMENT.has(rec.type) || rec.rawPrice >= 1500000) bigMoment('crash', rec.type === 'car' ? 9 : 7);
+    if (BIG_MOMENT.has(rec.type) || rec.rawPrice >= 1500000) { bigMoment('crash', rec.type === 'car' ? 9 : 7); photo.note('bigBreak', 60); }
     else if (charge) { hitStop(big ? 'crash' : 'break'); shake(big ? 0.75 : 0.4); }
   }
   const remove = rec.prop.floats || (!rec.fixed && rec.mass < 15 && !rec.heavy);
@@ -1661,7 +1699,8 @@ function pickTarget(range, includeNpc = true) {
     if (p.y > (r.hang ? 2.8 : 2.2) && p.y - r.hy > 1.5) continue;
     const dx = p.x - P.pos.x, dz = p.z - P.pos.z;
     const reach = range + Math.min(0.6, Math.max(r.hx, r.hz) * 0.7);
-    const d = Math.hypot(dx, dz);
+    let d = Math.hypot(dx, dz);
+    if (r.type === 'car' && G.mode === 'bonus') { if (r !== bonus.carRec()) continue; d = Math.hypot(Math.max(0, Math.abs(dx) - r.hz), Math.max(0, Math.abs(dz) - r.hx)) + 0.9; } // (가로로 선 긴 차: 앞뒤 끝에서도 닿게)
     if (d > reach) continue;
     const a = d > 0.01 ? Math.acos(clamp((dx * f.x + dz * f.z) / d, -1, 1)) : 0;
     if (a > 1.25 && d > 0.8) continue;
@@ -1692,6 +1731,7 @@ function isMoving() {
 }
 function attack(kind) {
   if (P.attackT > 0 || P.seated || G.busy || !P.controls && G.rampage === false) return;
+  if (bonus && G.mode === 'bonus' && bonus.onAttack(kind)) return;
   if (!fight.canAttack()) return; // guarding (arms up) / flat on the floor
   // 잡은 채로: Z 톡 = 던지기 · Z 꾹 / 이동하며 Z / 돌리기 버튼('swing') = 빙빙 돌리기 · X = 메치기
   if (grab.holding()) { grab.attack(kind, isMoving()); return; }
@@ -1899,7 +1939,7 @@ function bossBeaten(n) {
   if (rank !== 'boss' && rank !== 'mid') return;
   if (!(G.mode === 'boss' || (G.mode === 'story' && G.level)) || !G.canDamage) return;
   const nm = fight.nameOf(n), amt = BOSS_BONUS[rank];
-  count('beat:' + rank);
+  count('beat:' + rank); photo.note('bossKo', 85);
   addMoney(amt, null, true); addItem(`${nm} 격파 보너스`, amt);
   G.beaten = (G.beaten || 0) + 1;
   ui.banner(`${nm} 격파!`, `보너스 +${fmt(amt * moneyMul())}원`, 1700);
@@ -1984,7 +2024,7 @@ function flyPersonOut(n, W, bay) {
   slowMo(isCalm() ? 0.05 : 0.3, 0.45);
   const nm = personName(n);
   ui.banner('창밖으로!', (nm ? nm + ' ' : '') + '멀리멀리 날아간다~', 1500);
-  count('personOutFly');
+  count('personOutFly'); photo.note('personOut', 90);
   bystanderLine(n._outAt, 'witnessOut', 10, 0.9, 2.5, n);
   alarmAt(n.pos, 10);
 }
@@ -2163,12 +2203,13 @@ function throwAim(o, f) {
   return best;
 }
 function special() {
+  if (G.mode === 'bonus') return; // (번외에는 필살기가 없다)
   if (!G.canDamage || P.seated || !fight.canAttack()) return;
   if (grab.holding()) { if (G.special < 1) return; grab.drop(); } // 필살기는 잡은 사람을 놓고 (그 사람도 날아간다)
   if (toys.special()) return; // megaphone: Q shouts
   if (G.special < 1) return;
   G.special = 0; G.specialReadyShown = false; ui.special(0);
-  count('special');
+  count('special'); photo.note('special', 50);
   P.char.playOnce('special');
   // the sfx's riser lands its boom SPECIAL_AT seconds after the call: shockwave, shake, hit-stop and damage
   // fire on that same tick (timers run on the unscaled game clock, so the wind-up slow-mo doesn't shift it)
@@ -2276,7 +2317,7 @@ function showBill() {
   const items = all.filter((it) => !it.people), people = all.filter((it) => it.people); // people: own bill section
   const total = Math.round(G.money);
   // 레벨: 별 (★ 클리어 · ★ 목표 피해액 · ★ 안 쓰러짐), 레벨별 최고 기록, 다음 레벨 열기
-  let lv = null, prev, isBest;
+  let lv = null, prev, isBest, bo = null;
   if (G.mode === 'story' && G.level) {
     const n = G.level, L = levelOf(n), sv = lvSave(n);
     const fail = G.failed || null; // 'ko' (어려움에서 쓰러짐) | 'quit' (그만두기)
@@ -2291,6 +2332,12 @@ function showBill() {
     }
     const unlocked = !fail && n < LEVEL_N && !wasOpen && levelOpen(n + 1);
     lv = { n, title: STORY[L.scene].info.title, goal: L.goal, fail, stars, got, newStars: !fail && stars > sv.stars, hasNext: n < LEVEL_N, nextOpen: n < LEVEL_N && levelOpen(n + 1), unlocked, last: n === LEVEL_N, diff: diffName(), kos };
+  } else if (G.mode === 'bonus') {
+    bo = bonus.result(); bonus.stop();
+    const key = 'bonus_' + bo.id;
+    prev = save.best[key] || 0; isBest = bo.score > prev && bo.score > 0;
+    if (isBest) save.best[key] = bo.score;
+    bo.best = Math.max(prev, bo.score); bo.isBest = isBest;
   } else if (G.custom) {
     prev = 0; isBest = false; // 내 맵: 기존 최고 기록(ppg.save)과 섞지 않는다
   } else {
@@ -2310,6 +2357,7 @@ function showBill() {
   let rank = RANKS[0];
   for (const r of RANKS) if (score >= r[0]) rank = r;
   let title = rank[1], comment = rank[2];
+  if (bo) { const t = bonus.title(bo.score); title = t.title; comment = t.comment; }
   if (G.mode === 'boss') meta = (G.beaten ? `보스 ${G.beaten}명 격파` : '보스 격파 못 함') + (G.failed ? ' · 쓰러져서 끝' : '');
   if (lv && lv.fail === 'ko') { title = '퇴사 처리'; comment = '어려움에서는 쓰러지면 그 레벨이 끝나요. 막기(C)로 버텨 보세요.'; }
   else if (lv && lv.fail === 'quit') { title = '조퇴 처리'; comment = '중간에 그만두면 별을 받을 수 없어요.'; }
@@ -2317,7 +2365,7 @@ function showBill() {
   const relief = clamp(100 - G.stress, 0, 100);
   after(0.3, () => {
     ui.hud(false);
-    ui.bill({ mode: G.mode, company: G.custom ? '내 맵 만들기' : '(주)가족같은회사', custom: G.custom ? G.custom.name : null, items, people, total, best: prev, isBest, relief, title, comment, meta, who: (ui.names && ui.names.me) || '', diff: diffName(), level: lv });
+    ui.bill({ bonus: bo, photo: photo.best(), mode: G.mode, company: G.custom ? '내 맵 만들기' : '(주)가족같은회사', custom: G.custom ? G.custom.name : null, items, people, total, best: prev, isBest, relief, title, comment, meta, who: (ui.names && ui.names.me) || '', diff: diffName(), level: lv });
     audio.music('bill');
     after(0.5, () => sfx('stamp', { vol: 0.8 }));
     after(0.9, () => sfx(lv && lv.fail ? 'sigh' : isBest || (lv && lv.newStars) ? 'newRecord' : 'fanfare', { vol: 0.7 }));
@@ -2327,7 +2375,7 @@ function showBill() {
   const sad = !!(lv && lv.fail);
   setFace(sad ? 'endure' : total > 0 ? 'relief' : 'normal');
   P.char.setAnim(sad ? 'idle' : total > 0 ? 'cheer' : 'idle');
-  G.lastBill = { mode: G.mode, custom: G.custom ? G.custom.name : null, items: items.length, people: people.map((it) => ({ name: it.name, count: it.count, amount: it.amount })), total, isBest, relief, rank: title, score, playT: +(G.playT || 0).toFixed(1), storySec: G.mode === 'story' ? +(G.rtime - (G.storyT0 || 0)).toFixed(1) : null, fight: fight.state(), level: lv, diff: DD().id || 'normal', beaten: G.beaten || 0, failed: G.failed || null };
+  G.lastBill = { bonus: bo, mode: G.mode, custom: G.custom ? G.custom.name : null, items: items.length, people: people.map((it) => ({ name: it.name, count: it.count, amount: it.amount })), total, isBest, relief, rank: title, score, playT: +(G.playT || 0).toFixed(1), storySec: G.mode === 'story' ? +(G.rtime - (G.storyT0 || 0)).toFixed(1) : null, fight: fight.state(), level: lv, diff: DD().id || 'normal', beaten: G.beaten || 0, failed: G.failed || null };
 }
 function runTimersNow() { /* timers run on the next ticks; nothing to force */ }
 function endRampage() {
@@ -2346,7 +2394,7 @@ function endRampage() {
     const d = V(to.x - P.pos.x, 0, to.z - P.pos.z); if (d.lengthSq() < 0.04) d.set(0, 0, 1);
     G.homeWalk = d.normalize(); setFace('relief');
   }
-  after(1.7, () => showBill());
+  after(G.mode === 'bonus' ? 1.3 : 1.7, () => showBill());
 }
 
 // ================================================================ elevators
@@ -2806,6 +2854,7 @@ function tick(dt) {
     const a = rp.a.body.position, b = rp.b.body.position;
     if (rp.a.removed || rp.b.removed || Math.abs(a.x - rp.ax) + Math.abs(a.z - rp.az) > 0.05 || Math.abs(b.x - rp.bx) + Math.abs(b.z - rp.bz) > 0.05) rp.m.visible = false;
   }
+  if (G.mode === 'bonus' && G.scene !== 'bill') { try { bonus.tick(gdt, rdt); } catch (e) { report(e); } }
   updateElevators(rdt);
   fx.update(gdt, G.rtime, rdt);
   feelTick(rdt);
@@ -2813,7 +2862,7 @@ function tick(dt) {
   if (G.rampage && !G.busy) G.playT = (G.playT || 0) + gdt;
   // rampage clock
   if (G.rampage) {
-    if (G.special < 1) { G.special = Math.min(1, G.special + gdt / 45); ui.special(G.special); if (G.special >= 1 && !G.specialReadyShown) { G.specialReadyShown = true; sfx('specialReady', { vol: 0.8 }); ui.toast(TOUCH ? '필살기 준비 완료!' : 'Q 필살기 준비 완료!', 1600); } }
+    if (G.special < 1 && G.mode !== 'bonus') { G.special = Math.min(1, G.special + gdt / 45); ui.special(G.special); if (G.special >= 1 && !G.specialReadyShown) { G.specialReadyShown = true; sfx('specialReady', { vol: 0.8 }); ui.toast(TOUCH ? '필살기 준비 완료!' : 'Q 필살기 준비 완료!', 1600); } }
     if (G.comboT > 0) { G.comboT -= gdt; if (G.comboT <= 0) { G.combo = 0; ui.combo(0); } }
     checkTasks();
     watchKo();
@@ -2838,7 +2887,8 @@ function frameUI() {
   const f = G.focus;
   if (f && G.mode !== 'title' && G.scene !== 'bill') {
     const s = toScreen(V(f.pos.x, f.h, f.pos.z));
-    if (s) ui.prompt({ key: TOUCH ? '행동' : 'E', text: f.text, x: s.x - 70, y: s.y, hold: f.hold > 0 ? G.holdT / f.hold : 0 });
+    const sm = G.mode === 'bonus' && bonus.spinMode(); // (멀리 던지기: 잡기 · 돌리기가 버튼 하나)
+    if (s) ui.prompt({ key: sm ? (TOUCH ? '돌리기' : 'Z') : TOUCH ? '행동' : 'E', text: sm ? '꾹 눌러 돌리기' : f.text, x: s.x - 70, y: s.y, hold: f.hold > 0 ? G.holdT / f.hold : 0 });
     else ui.prompt(null);
     gfx.highlight(f.obj, G.rtime);
   } else if (grab.holding() && G.mode !== 'title' && G.scene !== 'bill') {
@@ -2853,7 +2903,8 @@ function frameUI() {
     gfx.highlight(null, 0);
   } else { ui.prompt(null); gfx.highlight(null, 0); }
   // 폰 버튼 이름: 잡은 채로는 던지기(돌리기) · 메치기 · 놓기 · 내려찍기, 아니면 원래대로
-  ui.touchLabels(G.mode !== 'title' && G.scene !== 'bill' ? grab.labels() : null);
+  ui.touchLabels(G.mode !== 'title' && G.scene !== 'bill' ? (G.mode === 'bonus' && bonus.labels()) || grab.labels() : null);
+  hideHp(G.mode === 'bonus');
   // 협찬 광고판 앞: 오른쪽 위 QR 카드
   adQRFrame(S, P, camera, !!S && G.mode !== 'title' && G.scene !== 'bill' && !G.paused);
   // bubbles
@@ -2874,8 +2925,14 @@ function frameUI() {
     if (s) { ui.bubble(n.id, { text: b.text, x: s.x, y: s.y }); n._bubbleOn = true; } else if (n._bubbleOn) { ui.bubble(n.id, null); n._bubbleOn = false; }
   }
 }
+// 번외에는 체력이 없다: 체력 게이지(hpbar.js 가 스스로 그린다)를 가려 둔다
+let _hpEl = null;
+function hideHp(on) {
+  if (!_hpEl && !(_hpEl = document.getElementById('hpbar'))) return;
+  const v = on ? 'none' : ''; if (_hpEl.style.display !== v) _hpEl.style.display = v;
+}
 function renderNow() {
-  try { frameUI(); gfx.render(G.manual || G.rampage || (G.S && G.S.phys.awake > 0) ? 1 : 2); } catch (e) { report(e); }
+  try { frameUI(); gfx.render(G.manual || G.rampage || (G.S && G.S.phys.awake > 0) ? 1 : 2); photo.afterRender(gfx.renderer.domElement); } catch (e) { report(e); }
 }
 
 // ================================================================ loop + adaptive quality (gfx.adapt: 자동 화질)
@@ -2908,6 +2965,7 @@ function start(mode, opts = {}) {
   G.paused = false; ui.pause(false); ui.bill(null); ui.title(false); ui.elevator(null); G.evPanel = null;
   ui.subtitle(null, null); ui.vignette(0); ui.banner(null);
   resetDamage(); G.rampage = false; G.canDamage = false; G.timeLeft = null; G.stress = 0; G.queue = []; G.stressLog = [];
+  if (bonus) bonus.clear(); photo.reset();
   G.homeWalk = null; G.outWrecks = []; // (things thrown out upstairs this run → wrecks on the street plaza)
   G.failed = null; G.beaten = 0; G.kos = 0; G.kos0 = 0; G.downEdges = 0; G.wasDown = false; G.runId = (G.runId || 0) + 1;
   // 본게임 = 레벨 (opts.level, 기본 1). opts.len ('long' | 'short') 은 하루 전체를 도는 시험 · 디버그 전용
@@ -2943,6 +3001,17 @@ function start(mode, opts = {}) {
       resetPlayer(); snapCamera();
       startRampage();
     }, rush ? 2100 : undefined);
+  }
+  if (mode === 'bonus') {
+    const b = bonusOf(G.opts.bonus) || bonusOf('car'), fl = BONUS_FLOOR[b.id];
+    G.opts.bonus = b.id;
+    return transition({ time: '번외', title: b.name, sub: b.rule, lv: '번외 짧은 게임' }, () => {
+      G.preset = 'day';
+      const S = getFloor(fl), A = S.F.anchors;
+      enterFloor(fl, { at: A.spawn, yaw: A.spawnYaw || 0 });
+      resetPlayer(); snapCamera();
+      startBonus(b);
+    }, 2100);
   }
   if (mode === 'rush' || mode === 'boss') {
     const boss = mode === 'boss';
@@ -3013,6 +3082,7 @@ function toTitle() {
   G.gen++; G.transN++; G.timers.length = 0;
   releaseLock();
   customNames(null);
+  if (bonus) bonus.clear();
   G.mode = 'title'; G.scene = 'title'; G.paused = false; G.rampage = false; G.canDamage = false; G.busy = false; G.homeWalk = null;
   ui.pause(false); ui.bill(null); ui.hud(false); ui.prompt(null); ui.elevator(null); ui.subtitle(null, null); ui.vignette(0); ui.banner(null);
   objective(null); G.evPanel = null;
@@ -3035,6 +3105,7 @@ function toTitle() {
 // 첫 화면 · 레벨 선택에 보여 줄 것: 기록, 별, 난이도
 function titleData() {
   return {
+    bonusBest: { car: save.best.bonus_car || 0, throw: save.best.bonus_throw || 0, glass: save.best.bonus_glass || 0 },
     best: save.best.rush || 0, bestBoss: save.best.boss || 0, days: save.days,
     stars: starsTotal(), starsMax: LEVEL_N * 3, next: nextLevel(), levelN: LEVEL_N, levels: levelRows(),
     diffs: DIFF.DIFFS || [], diff: (DIFF.getDiff && DIFF.getDiff()) || 'normal',
@@ -3279,7 +3350,16 @@ fight = createFight({
 grab = createGrab({
   G, P, fx, sfx, ui, TOUCH, fight, toys, report, vibrate, isCalm, shake, hitStop, camKick, fovPunch, slowMo, bumpCombo, count, emit,
   hitPerson, hitRec, addMoney, addItem, npcCtx, keepNpcIn, alarmAt, placePlayer, isMoving, flippable, outOk: (n) => outOk(n),
-  attackHeld: () => IN.attack || !!(_bot && _bot.on && _bot.attack), // Z / 클릭 / 때리기 버튼 still down (Z 꾹 = 빙빙)
+  // 번외 멀리 던지기 (bonus.js): 누르는 동안 돌고 놓으면 onRelease
+  onSweep: (n) => { if (n === 3) photo.note('sweep', 70); },
+  spinMode: () => !!bonus && G.mode === 'bonus' && bonus.spinMode(), only: () => bonus.only(), onSpin: (k, t) => bonus.onSpin(k, t), onRelease: (...a) => bonus.onRelease(...a),
+  get spinFull() { return bonus.SPIN_FULL; }, get spinSlip() { return bonus.SPIN_SLIP; },
+  attackHeld: () => IN.attack || IN.spinHold || !!(_bot && _bot.on && _bot.attack), // Z / 클릭 / 때리기 버튼 still down (Z 꾹 = 빙빙)
+});
+for (const f of BONUS_FLOORS) registerFloor(f);
+bonus = createBonus({
+  THREE, G, P, CAM, camera, fx, sfx, ui, after, toys, grab, npcCtx, addMoney, addItem, makeAny, syncRec, shake, hitStop, slowMo, fovPunch, vibrate, isCalm, TOUCH,
+  note: (k, w) => photo.note(k, w), end: () => endRampage(), best: (id) => save.best['bonus_' + id] || 0,
 });
 // 말풍선 틀 {boss} {mid} {me} {map}: 이 층에 그 사람이 없으면 null (그 틀을 쓴 줄은 안 나온다)
 LN.setNames(() => {
@@ -3439,6 +3519,8 @@ if (DEBUG) {
     },
     toys,
     emit,
+    // ---- 번외 (tests)
+    bonus: () => (bonus.state()), save: () => JSON.parse(JSON.stringify(save)), photo: () => (photo.info ? photo.info() : null),
     // ---- feel / sound checks
     sfxLog(clear = false) { const l = SFX_LOG.slice(); if (clear) { SFX_LOG.length = 0; for (const k in SFX_COUNT) delete SFX_COUNT[k]; } return l; },
     sfxCount() { return Object.assign({}, SFX_COUNT); },

@@ -59,6 +59,7 @@ export function createGrab(D) {
   function bossOpen(n) { return n.state === 'stun' || n.state === 'dizzy' || n.mental <= Math.max(2, Math.ceil(n.mentalMax * 0.5)); }
   function canGrab(n) {
     if (!n || n.gone || n.role === 'walker') return false;
+    if (D.spinMode && D.spinMode()) return D.only() === n && GRABBABLE.has(n.state); // (번외 멀리 던지기: 원 앞에 나온 사람만)
     if (koBody(n)) return true; // 바닥에 뻗은 사람은 누구든 (보스도) 집어 올린다
     if (n.isKo || !GRABBABLE.has(n.state)) return false;
     if (n.state === 'air' || n.y > 0.5) return false;
@@ -114,7 +115,7 @@ export function createGrab(D) {
     const k = clamp(Math.pow(d.windupMul || 1, 0.8), 0.6, 1.3);
     let len = HOLD.base * k * (rank === 'boss' ? HOLD.boss : rank === 'mid' ? HOLD.mid : rank === 'angry' ? HOLD.angry : 1);
     if (rank === 'boss' || isBoss(n)) len = Math.max(HOLD.bossMin, len);
-    if (ko) len = KO_HOLD;
+    if (ko || (D.spinMode && D.spinMode())) len = KO_HOLD;
     g = { n, S: G.S, mode: 'hold', t: 0, len, ko, swept: new Set(), aim: 0, spun: 0, half: 0, wasAir: false, said: false, charge: null, dash: null };
     P.yaw = Math.atan2(qx - P.pos.x, qz - P.pos.z);
     // a little out of reach: a quick slide up to them (a short dash, not a teleport); they wait there meanwhile
@@ -131,7 +132,7 @@ export function createGrab(D) {
     D.hitStop(0.035); D.shake(0.18); D.vibrate(25);
     D.alarmAt(P.pos, 5);
     stats.grabs++; if (ko) stats.koGrabs++; D.count('grab'); D.emit('grab');
-    if (!tipShown) {
+    if (!tipShown && !(D.spinMode && D.spinMode())) {
       tipShown = true;
       D.ui.toast(D.TOUCH ? '잡았다! 던지기 · 돌리기 버튼 = 빙빙 · 점프 = 내려찍기' : '잡았다! Z 톡 = 던지기 · Z 꾹 = 빙빙 돌리기 · SPACE = 내려찍기', 2600);
     }
@@ -173,6 +174,7 @@ export function createGrab(D) {
   function attack(kind, moving) {
     if (!g || g.mode !== 'hold' || !G.canDamage) return;
     if (g.dash) { g.dash.t = g.dash.len; dashStep(0); } // (pressed mid slide-in: finish it first)
+    if (D.spinMode && D.spinMode()) { if (kind !== 'kick') startSpin(); return; }
     if (kind === 'kick') return startSuplex();
     if (kind === 'swing' || moving) return startSwing();
     if (g.charge == null) g.charge = 0;
@@ -192,6 +194,36 @@ export function createGrab(D) {
     D.sfx('whooshKick', { vol: 0.65, pitch: 0.65 });
     P.attackT = 0.6;
   }
+  // 번외 멀리 던지기: 누르고 있는 동안 점점 빨리 돌고, 놓는 순간 그 방향 · 그 힘으로 날아간다 (계산은 bonus.js onRelease)
+  function startSpin() {
+    g.mode = 'spin'; g.t = 0; g.half = 0; g.charge = null; g.ang = 0; g.aim = P.yaw;
+    g.n.char.setAnim('fall'); g.n.char.setFace('shock');
+    LN.say(g.n, 'swung', 1.6, G.rtime);
+    D.sfx('spin', { vol: 0.6 });
+  }
+  function spinTick(dt) {
+    const n = g.n, k = clamp(g.t / D.spinFull, 0, 1);
+    g.ang += (5 + 6.5 * k) * dt;
+    P.yaw = g.aim + g.ang; D.placePlayer();
+    const ff = fwd();
+    n.pos.set(P.pos.x + ff.x * 0.38, 0, P.pos.z + ff.z * 0.38);
+    n.y = P.y + 0.8 + k * 0.2 + Math.sin(g.ang * 2) * 0.05;
+    n.yaw = P.yaw; n.group.rotation.x = PI / 2 - 0.12; n.group.rotation.z = 0; n.place();
+    const half = Math.floor(g.ang / PI);
+    if (half !== g.half) {
+      g.half = half; D.sfx('whooshKick', { vol: 0.3 + k * 0.5, pitch: 0.7 + k * 0.6 });
+      if (k > 0.4) { D.fx.dustRing(_v.set(P.pos.x, 0, P.pos.z), 0.7 + k * 0.6, 6); D.shake(0.12 + k * 0.12); }
+      if (k >= 1) P.char.setFace('dizzy');
+    }
+    D.onSpin(k, g.t);
+    const slip = g.t > D.spinSlip;
+    if (!slip && (g.t < 0.12 || D.attackHeld())) return;
+    const t = g.t; g = null;
+    P.yaw = Math.atan2(Math.sin(P.yaw), Math.cos(P.yaw));
+    n.group.rotation.x = 0; n.group.rotation.z = 0;
+    stats.swing++;
+    D.onRelease(n, t, k, slip);
+  }
   function startSwing() {
     g.mode = 'swing'; g.t = 0; g.aim = P.yaw; g.half = 0; g.swept.clear(); g.charge = null;
     g.n.char.setAnim('fall'); koFace(g.n, 'shock');
@@ -201,7 +233,7 @@ export function createGrab(D) {
   }
   // SPACE: 내려찍기 (lift overhead, hop, slam)
   function jump() {
-    if (!g || g.mode !== 'hold' || !P.onGround || !G.canDamage) return false;
+    if (!g || g.mode !== 'hold' || !P.onGround || !G.canDamage || (D.spinMode && D.spinMode())) return false;
     if (g.dash) { g.dash.t = g.dash.len; dashStep(0); }
     g.mode = 'slam'; g.t = 0; g.charge = null;
     g.n.char.setAnim('fall'); koFace(g.n, 'shock');
@@ -212,7 +244,7 @@ export function createGrab(D) {
     return true;
   }
   // E 한 번 더: 놓기 (they stumble off and run)
-  function release() { if (g && g.mode === 'hold') { stats.letGo++; letGo(false); } }
+  function release() { if (D.spinMode && D.spinMode()) return; if (g && g.mode === 'hold') { stats.letGo++; letGo(false); } }
   // a blow on the player / a scene / anything else: they drop out of the hold
   function drop() { if (g) letGo(false, true); }
   function letGo(escaped, quiet = false) {
@@ -394,6 +426,7 @@ export function createGrab(D) {
         }
         break;
       }
+      case 'spin': spinTick(gdt); break;
       case 'slam': {
         // overhead, lying across the shoulders; down with the landing
         const ps = n.sc;
@@ -429,6 +462,7 @@ export function createGrab(D) {
       D.hitPerson(m, dir, 'domino', { power: 1.1 + u * 0.3, dmg: 2 });
       D.sfx('bonk', { vol: 0.5, pitch: rnd(0.9, 1.1) });
       stats.pins++; D.count('swingHit');
+      g.nSwept = (g.nSwept || 0) + 1; if (D.onSweep) D.onSweep(g.nSwept);
     }
     for (const r of S.phys.records) {
       if (r.removed || r.held || r.riding || r.out || g.swept.has(r)) continue;
@@ -559,13 +593,14 @@ export function createGrab(D) {
   // ---------------------------------------------------------------- hints / anim / debug
   function playerAnim() {
     if (!g) return null;
-    if (g.mode === 'swing') return 'giantSwing';
+    if (g.mode === 'swing' || g.mode === 'spin') return 'giantSwing';
     if (g.mode === 'slam') return 'liftOver';
     return 'grab';
   }
   // the context prompt while holding someone ("Z 던지기 · Z 꾹 돌리기 · X 메치기 · SPACE 내려찍기 · E 놓기")
   function hint() {
     if (!g || g.mode !== 'hold') return null;
+    if (D.spinMode && D.spinMode()) return { key: D.TOUCH ? '돌리기' : 'Z', text: '꾹 눌러 돌리고, 놓으면 던지기' };
     const mv = D.isMoving();
     if (D.TOUCH) return { key: '잡았다', text: '던지기 · 돌리기 · 메치기 · 내려찍기 · 놓기' };
     if (g.charge != null) return { key: 'Z', text: '꾹… 빙빙 돌리기!' };
@@ -574,7 +609,7 @@ export function createGrab(D) {
   // touch buttons while holding someone (null = back to 때리기 / 발차기 / 행동 / 점프 / 막기);
   // 막기 is no use while holding, so that button becomes 돌리기 the whole time
   function labels() {
-    if (!g) return null;
+    if (!g || (D.spinMode && D.spinMode())) return null;
     return { attack: D.isMoving() ? '돌리기' : '던지기', kick: '메치기', interact: '놓기', jump: '내려찍기', guard: '돌리기' };
   }
   function reset() { g = null; flyers.length = 0; }
