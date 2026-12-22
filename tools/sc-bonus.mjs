@@ -1,7 +1,7 @@
 // 번외 3종 시험 (js/bonus.js · js/floors/bonus.js): part=car | throw | glass
 //   시작(3·2·1 동안 못 움직임) → 실제 키(터치면 화면 버튼)로 점수 오름 → 끝 → 결과 자료 · 최고 기록 저장 → 다시 하기 → 멈춤 · 그만두기 → 처음으로
 //   → 다섯 판 되풀이해도 지오메트리 · 텍스처가 안 늘어남. throw 는 돌린 시간 · 놓는 방향에 따라 거리가 달라지는지 수치로
-//   PPG_BASE=http://localhost:4262 timeout 240 node tools/drive.mjs tools/sc-bonus.mjs <out> 1280x720 part=car only=play|leak   (폰: 844x390 part=car touch=1)
+//   PPG_BASE=http://localhost:4262 timeout 240 node tools/drive.mjs tools/sc-bonus.mjs <out> 1280x720 "part=car&only=play"   (only=play|leak, 폰: 844x390 "part=car&only=play&touch=1")
 import { makeInput } from './inp.mjs';
 export default async ({ ev, shot, log, step, sleep, send }) => {
   const q = await ev('(() => { const p = new URLSearchParams(location.search); return { part: p.get("part") || "car", only: p.get("only") || "play,leak", touch: p.get("touch") === "1" }; })()');
@@ -10,7 +10,7 @@ export default async ({ ev, shot, log, step, sleep, send }) => {
   const J = async (s) => JSON.parse(await ev(`JSON.stringify(${s})`));
   const S = () => J('(() => { const s = __ppg.state(); return { b: __ppg.bonus(), money: s.money, tl: s.timeLeft, scene: s.scene, mode: s.mode, bill: s.bill, r: s.render, err: __ppg.errors.length }; })()');
   // 누르기: 키보드 또는 화면 버튼 (같은 이름으로)
-  const BTN = { KeyZ: part === 'throw' ? 'guard' : 'attack', KeyX: 'kick' };
+  const BTN = { KeyZ: 'attack', KeyX: 'kick' };
   const down = async (c) => { if (!touch) return I.down(c); const r = await I.rect(`#tbtns [data-act="${BTN[c]}"]`); if (!r) throw new Error('버튼 없음 ' + BTN[c]); await I.touch('touchStart', [{ x: r.x, y: r.y, id: 1 }]); };
   const up = (c) => (touch ? I.touch('touchEnd', []) : I.up(c));
   const tap = async (c) => { await down(c); await step(2, 2); await up(c); };
@@ -37,7 +37,7 @@ export default async ({ ev, shot, log, step, sleep, send }) => {
       if (name) await shot(name + '-ready');
       await down('KeyZ'); await step(frames, 60); if (name) await shot(name + '-spin'); await calls();
       if (frames < 320) for (let i = 0; i < 12; i++) { // (도는 빠르기로 남은 틱을 셈해 한 번에 건너뛴다)
-        const o = await J(`({ e: ${err}, w: 5 + 6.5 * __ppg.bonus().k })`); let d = wantErr - o.e; while (d < -0.12) d += Math.PI * 2;
+        const o = await J(`({ e: ${err}, w: 5 + 6.5 * Math.min(1, __ppg.bonus().k + 0.12) })`); let d = wantErr - o.e; while (d < -0.12) d += Math.PI * 2;
         if (Math.abs(d) < 0.12) break; const n = Math.max(1, Math.floor(d / o.w * 60)); await step(n, n);
       }
       await up('KeyZ'); await step(30, 30); if (name) await shot(name + '-fly'); await calls();
@@ -95,10 +95,12 @@ export default async ({ ev, shot, log, step, sleep, send }) => {
   // ---------------- 다시 하기 → 멈춤 → 그만두기 → 처음으로
   await ev('document.getElementById("b-retry").click()'); await step(200, 50);
   s = await S(); expect(s.mode === 'bonus' && s.b && s.b.id === part && s.b.on && s.money === 0, '다시 하기');
+  if (touch) expect(await ev(`[...document.querySelectorAll('#tbtns .tbtn')].filter((b) => b.offsetWidth).map((b) => b.dataset.act).sort().join()`) === (part === 'throw' ? 'attack' : 'attack,jump,kick'), '안 쓰는 터치 버튼 숨김');
   if (!touch) { await I.tap('KeyP'); expect(await ev('__ppg.G.paused'), '멈춤'); }
   await ev('__ppg.quit()'); await step(60, 30); s = await S();
   expect(s.scene === 'bill' && !s.bill.bonus.isBest && s.bill.bonus.best === bo.score, '그만두기 → 결과 (기록 그대로)');
   await ev('document.getElementById("b-title").click()'); await step(10); s = await S();
+  if (touch) expect(await ev(`[...document.querySelectorAll('#tbtns .tbtn')].every((b) => b.style.display !== 'none')`), '나가면 터치 버튼 되돌아옴');
   expect(s.mode === 'title' && await ev('document.getElementById("bhud").hidden'), '처음으로');
 
   mark('놀이 끝');

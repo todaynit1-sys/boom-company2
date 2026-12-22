@@ -121,7 +121,7 @@ export const bonusThrow = {
 };
 const BM = new Map();
 // 바닥 표시용 (fx.js 목표 표시와 같은 재질 설정 — 새 셰이더 종류를 만들지 않는다)
-function basic(THREE, key, color) { let m = BM.get(key); if (!m) { m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false }); BM.set(key, m); } return m; }
+function basic(THREE, key, color) { let m = BM.get(key); if (!m) { m = new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.85, depthWrite: false, toneMapped: false, polygonOffset: true, polygonOffsetFactor: -6, polygonOffsetUnits: -6 }); BM.set(key, m); } return m; }
 
 // ================================================================ 와장창
 export const bonusGlass = {

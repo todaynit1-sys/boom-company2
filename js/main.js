@@ -2887,8 +2887,8 @@ function frameUI() {
   const f = G.focus;
   if (f && G.mode !== 'title' && G.scene !== 'bill') {
     const s = toScreen(V(f.pos.x, f.h, f.pos.z));
-    const sm = G.mode === 'bonus' && bonus.spinMode(); // (멀리 던지기: 잡기 · 돌리기가 버튼 하나)
-    if (s) ui.prompt({ key: sm ? (TOUCH ? '돌리기' : 'Z') : TOUCH ? '행동' : 'E', text: sm ? '꾹 눌러 돌리기' : f.text, x: s.x - 70, y: s.y, hold: f.hold > 0 ? G.holdT / f.hold : 0 });
+    const sm = G.mode === 'bonus' && bonus.spinMode(); // (멀리 던지기: 안내는 위 점수판에 있다)
+    if (sm) ui.prompt(null); else if (s) ui.prompt({ key: TOUCH ? '행동' : 'E', text: f.text, x: s.x - 70, y: s.y, hold: f.hold > 0 ? G.holdT / f.hold : 0 });
     else ui.prompt(null);
     gfx.highlight(f.obj, G.rtime);
   } else if (grab.holding() && G.mode !== 'title' && G.scene !== 'bill') {
@@ -2904,7 +2904,7 @@ function frameUI() {
   } else { ui.prompt(null); gfx.highlight(null, 0); }
   // 폰 버튼 이름: 잡은 채로는 던지기(돌리기) · 메치기 · 놓기 · 내려찍기, 아니면 원래대로
   ui.touchLabels(G.mode !== 'title' && G.scene !== 'bill' ? (G.mode === 'bonus' && bonus.labels()) || grab.labels() : null);
-  hideHp(G.mode === 'bonus');
+  hideHp(G.mode === 'bonus'); if (TOUCH) bonusBtns();
   // 협찬 광고판 앞: 오른쪽 위 QR 카드
   adQRFrame(S, P, camera, !!S && G.mode !== 'title' && G.scene !== 'bill' && !G.paused);
   // bubbles
@@ -2924,6 +2924,14 @@ function frameUI() {
     const s = d < 18 ? toScreen(hp) : null;
     if (s) { ui.bubble(n.id, { text: b.text, x: s.x, y: s.y }); n._bubbleOn = true; } else if (n._bubbleOn) { ui.bubble(n.id, null); n._bubbleOn = false; }
   }
+}
+// 번외에서 안 쓰는 터치 버튼은 감춘다 (멀리 던지기는 큰 돌리기 하나, 나머지는 때리기 · 발차기 · 점프)
+let _btnKey = '';
+function bonusBtns() {
+  const key = G.mode !== 'bonus' ? '' : G.bonus && G.bonus.id === 'throw' ? 'attack' : 'attack,kick,jump';
+  if (key === _btnKey) return;
+  _btnKey = key; const use = key.split(',');
+  for (const b of document.querySelectorAll('#tbtns .tbtn')) b.style.display = !key || use.includes(b.dataset.act) ? '' : 'none';
 }
 // 번외에는 체력이 없다: 체력 게이지(hpbar.js 가 스스로 그린다)를 가려 둔다
 let _hpEl = null;
